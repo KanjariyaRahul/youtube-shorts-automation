@@ -6,6 +6,7 @@ import json
 import math
 import random
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -140,20 +141,34 @@ def get_commons_video(query: str, dest: Path):
     random.shuffle(candidates)
     errors = []
     for item in candidates:
-        try:
-            with requests.get(item["url"], stream=True, timeout=90, headers=headers) as r:
-                r.raise_for_status()
-                with dest.open("wb") as out:
-                    for chunk in r.iter_content(1024 * 1024):
-                        if chunk:
-                            out.write(chunk)
-            if not dest.exists() or dest.stat().st_size == 0:
-                raise RuntimeError("Downloaded file is empty")
-            print("Wikimedia Commons source: " + item["page_url"])
-            return item
-        except (requests.RequestException, OSError, RuntimeError) as exc:
-            errors.append(f"{item['title']}: {exc}")
-            dest.unlink(missing_ok=True)
+        # Commons' media CDN may temporarily rate-limit cloud runners (HTTP 429).
+        # Retry the same file with increasing delays before moving to another candidate.
+        for attempt, wait_seconds in enumerate((0, 8, 20, 40), start=1):
+            try:
+                with requests.get(item["url"].split("?")[0], stream=True, timeout=90,
+                                  headers={**headers, "Referer": "https://commons.wikimedia.org/"}) as r:
+                    if r.status_code == 429:
+                        retry_after = r.headers.get("Retry-After")
+                        delay = int(retry_after) if retry_after and retry_after.isdigit() else wait_seconds
+                        if attempt < 4:
+                            print(f"Commons rate-limited download; waiting {delay}s (attempt {attempt}/4)")
+                            time.sleep(delay)
+                            continue
+                    r.raise_for_status()
+                    with dest.open("wb") as out:
+                        for chunk in r.iter_content(1024 * 1024):
+                            if chunk:
+                                out.write(chunk)
+                if not dest.exists() or dest.stat().st_size == 0:
+                    raise RuntimeError("Downloaded file is empty")
+                print("Wikimedia Commons source: " + item["page_url"])
+                return item
+            except (requests.RequestException, OSError, RuntimeError) as exc:
+                errors.append(f"{item['title']} (attempt {attempt}): {exc}")
+                dest.unlink(missing_ok=True)
+                if attempt < 4 and isinstance(exc, requests.RequestException) and getattr(exc.response, "status_code", None) == 429:
+                    continue
+                break
     raise RuntimeError("Commons candidates could not be downloaded: " + " | ".join(errors[:5]))
 
 def create_srt(lines, duration, path):
