@@ -131,8 +131,7 @@ def get_commons_video(query: str, dest: Path):
                 "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
             })
         if candidates:
-            print(f"Commons found {len(candidates)} candidate video(s) using search: {term}")
-            break
+            print(f"Commons has {len(candidates)} candidate video(s) after search: {term}")
 
     if not candidates:
         raise RuntimeError("No downloadable Commons video candidates found. Searches tried: " + ", ".join(search_terms))
