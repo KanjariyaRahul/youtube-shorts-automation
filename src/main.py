@@ -86,43 +86,76 @@ def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 def get_commons_video(query: str, dest: Path):
-    """Search Wikimedia Commons for reusable video; no API key needed."""
-    response = requests.get(
-        "https://commons.wikimedia.org/w/api.php",
-        params={"action":"query","format":"json","generator":"search","gsrsearch":query+" filetype:video","gsrnamespace":6,"gsrlimit":30,"prop":"imageinfo","iiprop":"url|mime|extmetadata"},
-        headers={"User-Agent":"LifeInNatureShortsBot/1.0"}, timeout=45,
-    )
-    response.raise_for_status()
-    pages=response.json().get("query",{}).get("pages",{})
-    candidates=[]
-    for page in pages.values():
-        info=(page.get("imageinfo") or [{}])[0]
-        if not info.get("mime","").startswith("video/") or not info.get("url"): continue
-        meta=info.get("extmetadata",{})
-        def plain(key):
-            return re.sub(r"<[^>]+>","",str(meta.get(key,{}).get("value",""))).strip()
-        title=page.get("title","Wikimedia Commons video")
-        candidates.append({
-            "url":info["url"],"title":title,
-            "artist":plain("Artist") or plain("Credit") or "Unknown",
-            "license":plain("LicenseShortName") or "See source page",
-            "page_url":"https://commons.wikimedia.org/wiki/"+quote(title.replace(" ","_"))
-        })
-    if not candidates: raise RuntimeError("No Commons video found for: "+query)
-    random.seed(datetime.now(timezone.utc).date().isoformat()+query)
+    """Search Commons with progressively broader terms; no API key needed."""
+    search_terms = list(dict.fromkeys([
+        query,
+        "nature",
+        "wildlife",
+        "forest",
+        "animals",
+        "landscape",
+    ]))
+    headers = {"User-Agent": "LifeInNatureShortsBot/1.0 (YouTube Shorts automation)"}
+    candidates = []
+    seen_titles = set()
+
+    for term in search_terms:
+        response = requests.get(
+            "https://commons.wikimedia.org/w/api.php",
+            params={
+                "action": "query", "format": "json", "generator": "search",
+                "gsrsearch": f"{term} filetype:video", "gsrnamespace": 6,
+                "gsrlimit": 50, "prop": "imageinfo",
+                "iiprop": "url|mime|extmetadata",
+            },
+            headers=headers, timeout=45,
+        )
+        response.raise_for_status()
+        pages = response.json().get("query", {}).get("pages", {})
+        for page in pages.values():
+            info = (page.get("imageinfo") or [{}])[0]
+            title = page.get("title", "Wikimedia Commons video")
+            if title in seen_titles or not info.get("url"):
+                continue
+            mime = info.get("mime", "").lower()
+            if not mime.startswith("video/"):
+                continue
+            seen_titles.add(title)
+            meta = info.get("extmetadata", {})
+            def plain(key):
+                return re.sub(r"<[^>]+>", "", str(meta.get(key, {}).get("value", ""))).strip()
+            candidates.append({
+                "url": info["url"], "title": title,
+                "artist": plain("Artist") or plain("Credit") or "Unknown",
+                "license": plain("LicenseShortName") or "See source page",
+                "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
+            })
+        if candidates:
+            print(f"Commons found {len(candidates)} candidate video(s) using search: {term}")
+            break
+
+    if not candidates:
+        raise RuntimeError("No downloadable Commons video candidates found. Searches tried: " + ", ".join(search_terms))
+
+    random.seed(datetime.now(timezone.utc).date().isoformat() + query)
     random.shuffle(candidates)
+    errors = []
     for item in candidates:
         try:
-            with requests.get(item["url"],stream=True,timeout=90) as r:
+            with requests.get(item["url"], stream=True, timeout=90, headers=headers) as r:
                 r.raise_for_status()
                 with dest.open("wb") as out:
-                    for chunk in r.iter_content(1024*1024):
-                        if chunk: out.write(chunk)
-            print("Wikimedia Commons source: "+item["page_url"])
+                    for chunk in r.iter_content(1024 * 1024):
+                        if chunk:
+                            out.write(chunk)
+            if not dest.exists() or dest.stat().st_size == 0:
+                raise RuntimeError("Downloaded file is empty")
+            print("Wikimedia Commons source: " + item["page_url"])
             return item
-        except requests.RequestException:
+        except (requests.RequestException, OSError, RuntimeError) as exc:
+            errors.append(f"{item['title']}: {exc}")
             dest.unlink(missing_ok=True)
-    raise RuntimeError("Commons search returned no downloadable video for: "+query)
+    raise RuntimeError("Commons candidates could not be downloaded: " + " | ".join(errors[:5]))
 
 def create_srt(lines, duration, path):
     # Divide the full voice track into readable, roughly even caption windows.
