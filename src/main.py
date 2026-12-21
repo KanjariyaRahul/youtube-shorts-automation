@@ -220,7 +220,7 @@ def main():
             "આ વિડિયો માહિતી અને મનોરંજન માટે તૈયાર કરાયો છે. "
             "પ્રકૃતિ અને વન્યજીવનનું રક્ષણ કરો.\n"
             "More nature and wildlife Shorts: https://www.youtube.com/@lifeinnature_92\n"
-            "#Shorts #Nature #Wildlife"
+            + "#Shorts #Nature #Wildlife"
         ) if language == "gu" else (
             f"{title}\n\n"
             "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। "
