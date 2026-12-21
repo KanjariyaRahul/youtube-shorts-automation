@@ -1,0 +1,236 @@
+from __future__ import annotations
+
+import os
+import re
+import json
+import math
+import random
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from urllib.parse import quote
+
+import requests
+from gtts import gTTS
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from googleapiclient.discovery import build
+from googleapiclient.http import MediaFileUpload
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / "work"
+OUTPUT = ROOT / "output"
+WORK.mkdir(exist_ok=True)
+OUTPUT.mkdir(exist_ok=True)
+
+PEXELS_KEY = os.getenv("PEXELS_API_KEY", "").strip()
+CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
+CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
+REFRESH_TOKEN = os.getenv("GOOGLE_REFRESH_TOKEN", "").strip()
+CHANNEL_ID = os.getenv("YOUTUBE_CHANNEL_ID", "UCXg85Tkaa2FpTIKQcxDm2Cw").strip()
+
+# Evergreen, low-risk nature and animal facts. Each topic has original narration
+# in both languages; the date rotates through the list so daily runs differ.
+TOPICS = [
+    {
+        "query": "beautiful forest wildlife nature",
+        "gu": ["જંગલ પૃથ્વીનું કુદરતી સંતુલન જાળવવામાં મોટી ભૂમિકા ભજવે છે.", "વૃક્ષો કાર્બન ડાયોક્સાઇડ શોષે છે અને ઓક્સિજન છોડે છે.", "જંગલ અનેક પક્ષીઓ, પ્રાણીઓ અને જીવજંતુઓનું ઘર છે.", "જૈવવિવિધતા વધે ત્યારે કુદરતી પરિસ્થિતિતંત્ર વધુ મજબૂત બને છે.", "પ્રકૃતિનું રક્ષણ કરવું એટલે આપણા ભવિષ્યનું રક્ષણ કરવું."],
+        "hi": ["जंगल धरती के प्राकृतिक संतुलन को बनाए रखने में बड़ी भूमिका निभाते हैं।", "पेड़ कार्बन डाइऑक्साइड लेते हैं और ऑक्सीजन छोड़ते हैं।", "जंगल अनगिनत पक्षियों, जानवरों और कीटों का घर हैं।", "जैव विविधता से प्राकृतिक पारिस्थितिकी तंत्र मजबूत बनता है।", "प्रकृति की रक्षा करना हमारे भविष्य की रक्षा करना है।"],
+        "title_gu": "જંગલ વિશેની 5 રસપ્રદ વાતો 🌳",
+        "title_hi": "जंगल के बारे में 5 रोचक बातें 🌳",
+        "tags": ["nature", "wildlife", "forest", "facts", "shorts"]
+    },
+    {
+        "query": "ocean underwater sea turtle fish",
+        "gu": ["સમુદ્ર પૃથ્વીની સપાટીનો મોટો ભાગ આવરી લે છે.", "સમુદ્રનું પાણી હવામાન અને તાપમાનને અસર કરે છે.", "પ્રવાળ ખડકો અનેક દરિયાઈ જીવોને આશ્રય આપે છે.", "દરિયાઈ કાચબાઓ લાંબી મુસાફરી માટે જાણીતા છે.", "પ્લાસ્ટિકનો કચરો સમુદ્રમાં ન ફેંકવો એ દરેકની જવાબદારી છે."],
+        "hi": ["समुद्र पृथ्वी की सतह के बहुत बड़े हिस्से में फैला है।", "समुद्र का पानी मौसम और तापमान को प्रभावित करता है।", "प्रवाल भित्तियाँ कई समुद्री जीवों को आश्रय देती हैं।", "समुद्री कछुए लंबी यात्राओं के लिए जाने जाते हैं।", "समुद्र में प्लास्टिक न फेंकना हम सबकी जिम्मेदारी है।"],
+        "title_gu": "સમુદ્રની અદ્ભુત દુનિયા 🌊",
+        "title_hi": "समुद्र की अद्भुत दुनिया 🌊",
+        "tags": ["ocean", "sea", "animals", "facts", "shorts"]
+    },
+    {
+        "query": "cute wild animals baby animals",
+        "gu": ["પ્રાણીઓની દુનિયામાં દરેક જાતિની પોતાની ખાસિયત હોય છે.", "હાથીઓ મજબૂત સામાજિક સંબંધો માટે જાણીતા છે.", "ઘણા પક્ષીઓ અવાજ અને હાવભાવથી એકબીજા સાથે સંવાદ કરે છે.", "મધમાખીઓ પરાગણ દ્વારા છોડના જીવનચક્રમાં મદદ કરે છે.", "વન્યજીવોને તેમના કુદરતી નિવાસસ્થાનમાં સુરક્ષિત રાખવા જોઈએ."],
+        "hi": ["जानवरों की दुनिया में हर प्रजाति की अपनी खास विशेषता होती है।", "हाथी अपने मजबूत सामाजिक संबंधों के लिए जाने जाते हैं।", "कई पक्षी आवाज़ और संकेतों से एक-दूसरे से संवाद करते हैं।", "मधुमक्खियाँ परागण के जरिए पौधों की मदद करती हैं।", "वन्यजीवों को उनके प्राकृतिक आवास में सुरक्षित रखना चाहिए।"],
+        "title_gu": "પ્રાણીઓ વિશે 5 મજાની વાતો 🐘",
+        "title_hi": "जानवरों के बारे में 5 मजेदार बातें 🐘",
+        "tags": ["animals", "wildlife", "animalfacts", "shorts"]
+    },
+    {
+        "query": "beautiful sunrise mountains nature timelapse",
+        "gu": ["સૂર્યોદય સમયે આકાશના રંગોમાં સુંદર ફેરફાર જોવા મળે છે.", "વાતાવરણમાં પ્રકાશના વિખેરાવને કારણે આ રંગો દેખાય છે.", "પર્વતો સ્થાનિક હવામાન અને પાણીના પ્રવાહને અસર કરે છે.", "ઘણા નદીઓના સ્ત્રોત પર્વતીય વિસ્તારોમાં હોય છે.", "કુદરતી સ્થળોની મુલાકાત લો, પરંતુ કચરો ત્યાં ન છોડો."],
+        "hi": ["सूर्योदय के समय आसमान के रंगों में सुंदर बदलाव दिखाई देता है।", "वायुमंडल में प्रकाश के बिखरने से ये रंग बनते हैं।", "पहाड़ स्थानीय मौसम और पानी के बहाव को प्रभावित करते हैं।", "कई नदियों के स्रोत पहाड़ी क्षेत्रों में होते हैं।", "प्राकृतिक जगहों पर जाएँ, लेकिन वहाँ कचरा न छोड़ें।"],
+        "title_gu": "સૂર્યોદય અને પ્રકૃતિના અદ્ભુત રંગો 🌅",
+        "title_hi": "सूर्योदय और प्रकृति के खूबसूरत रंग 🌅",
+        "tags": ["sunrise", "nature", "mountains", "shorts"]
+    },
+    {
+        "query": "birds flying nature slow motion",
+        "gu": ["પક્ષીઓની ચાંચનો આકાર તેમના ખોરાક પ્રમાણે અલગ હોય છે.", "કેટલાક પક્ષીઓ હજારો કિલોમીટરનું સ્થળાંતર કરે છે.", "પક્ષીઓ બીજ ફેલાવવામાં અને જીવાતો નિયંત્રિત કરવામાં મદદ કરે છે.", "વૃક્ષો અને તળાવો પક્ષીઓ માટે મહત્વપૂર્ણ નિવાસસ્થાન છે.", "પક્ષીઓ માટે પાણી રાખવું નાની પણ ઉપયોગી મદદ બની શકે છે."],
+        "hi": ["पक्षियों की चोंच का आकार उनके भोजन के अनुसार अलग होता है।", "कुछ पक्षी हजारों किलोमीटर तक प्रवास करते हैं।", "पक्षी बीज फैलाने और कीटों को नियंत्रित करने में मदद करते हैं।", "पेड़ और तालाब पक्षियों के लिए महत्वपूर्ण आवास हैं।", "पक्षियों के लिए पानी रखना एक छोटी लेकिन उपयोगी मदद है।"],
+        "title_gu": "પક્ષીઓની દુનિયાની 5 વાતો 🐦",
+        "title_hi": "पक्षियों की दुनिया की 5 बातें 🐦",
+        "tags": ["birds", "nature", "birdfacts", "shorts"]
+    },
+]
+
+def require_secrets():
+    missing = [name for name, value in {
+        "PEXELS_API_KEY": PEXELS_KEY,
+        "GOOGLE_CLIENT_ID": CLIENT_ID,
+        "GOOGLE_CLIENT_SECRET": CLIENT_SECRET,
+        "GOOGLE_REFRESH_TOKEN": REFRESH_TOKEN,
+    }.items() if not value]
+    if missing:
+        raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
+
+def run(cmd):
+    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+def get_pexels_video(query: str, dest: Path):
+    headers = {"Authorization": PEXELS_KEY}
+    response = requests.get(
+        "https://api.pexels.com/videos/search",
+        headers=headers,
+        params={"query": query, "orientation": "portrait", "per_page": 15},
+        timeout=45,
+    )
+    response.raise_for_status()
+    videos = response.json().get("videos", [])
+    if not videos:
+        raise RuntimeError(f"No Pexels portrait video found for: {query}")
+    random.seed(datetime.now(timezone.utc).date().isoformat() + query)
+    random.shuffle(videos)
+    for video in videos:
+        candidates = sorted(
+            video.get("video_files", []),
+            key=lambda f: (f.get("width", 0) * f.get("height", 0)),
+            reverse=True,
+        )
+        candidates = [f for f in candidates if f.get("link") and f.get("width", 0) < f.get("height", 0)]
+        if candidates:
+            url = candidates[0]["link"]
+            with requests.get(url, stream=True, timeout=90) as r:
+                r.raise_for_status()
+                with dest.open("wb") as out:
+                    for chunk in r.iter_content(1024 * 1024):
+                        if chunk:
+                            out.write(chunk)
+            return
+    raise RuntimeError("Pexels returned no downloadable portrait video files.")
+
+def create_srt(lines, duration, path):
+    # Divide the full voice track into readable, roughly even caption windows.
+    per = duration / len(lines)
+    def stamp(seconds):
+        ms = int(seconds * 1000)
+        h, ms = divmod(ms, 3600000)
+        m, ms = divmod(ms, 60000)
+        s, ms = divmod(ms, 1000)
+        return f"{h:02}:{m:02}:{s:02},{ms:03}"
+    with path.open("w", encoding="utf-8") as f:
+        for i, line in enumerate(lines):
+            start = max(0, i * per)
+            end = duration if i == len(lines) - 1 else (i + 1) * per
+            f.write(f"{i+1}\n{stamp(start)} --> {stamp(end)}\n{line}\n\n")
+
+def build_video(topic, language, day_key):
+    lines = topic[language]
+    voice_path = WORK / f"{language}_{day_key}.mp3"
+    video_path = WORK / f"{language}_{day_key}_source.mp4"
+    srt_path = WORK / f"{language}_{day_key}.srt"
+    output_path = OUTPUT / f"{day_key}_{language}_short.mp4"
+
+    # gTTS supports Gujarati (gu) and Hindi (hi); no paid TTS API is used.
+    gTTS(text=" ".join(lines), lang=language, slow=False).save(str(voice_path))
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(voice_path)
+    ], text=True).strip()
+    audio_duration = float(probe)
+    target_duration = max(30.0, min(59.0, audio_duration + 1.0))
+
+    get_pexels_video(topic["query"], video_path)
+    create_srt(lines, target_duration, srt_path)
+
+    # Burn captions over a portrait crop; loop short clips to cover the narration.
+    subtitle_filter = f"subtitles='{srt_path.as_posix()}':force_style='FontName=Noto Sans,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=150'"
+    run([
+        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(video_path), "-i", str(voice_path),
+        "-t", f"{target_duration:.2f}",
+        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,{subtitle_filter}",
+        "-map", "0:v:0", "-map", "1:a:0",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+        "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(output_path)
+    ])
+    return output_path
+
+def youtube_client():
+    creds = Credentials(
+        token=None,
+        refresh_token=REFRESH_TOKEN,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=CLIENT_ID,
+        client_secret=CLIENT_SECRET,
+        scopes=["https://www.googleapis.com/auth/youtube.upload"],
+    )
+    creds.refresh(Request())
+    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+def upload(youtube, file_path, title, description, tags):
+    body = {
+        "snippet": {
+            "title": title[:100],
+            "description": description,
+            "tags": tags[:15],
+            "categoryId": "15",
+        },
+        "status": {
+            "privacyStatus": "public",
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+    media = MediaFileUpload(str(file_path), mimetype="video/mp4", resumable=True, chunksize=8 * 1024 * 1024)
+    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    response = None
+    while response is None:
+        status, response = request.next_chunk()
+        if status:
+            print(f"Upload progress: {int(status.progress() * 100)}%")
+    video_id = response["id"]
+    print(f"PUBLIC VIDEO: https://www.youtube.com/watch?v={video_id}")
+    return video_id
+
+def main():
+    require_secrets()
+    day = datetime.now(timezone.utc).date()
+    day_key = day.strftime("%Y%m%d")
+    topic = TOPICS[day.timetuple().tm_yday % len(TOPICS)]
+    youtube = youtube_client()
+
+    for language, title_key, label in [
+        ("gu", "title_gu", "Gujarati"),
+        ("hi", "title_hi", "Hindi"),
+    ]:
+        print(f"Creating {label} Short...")
+        video = build_video(topic, language, day_key)
+        title = topic[title_key]
+        description = (
+            f"{title}\n\n"
+            "આ વિડિયો માહિતી અને મનોરંજન માટે તૈયાર કરાયો છે. "
+            "પ્રકૃતિ અને વન્યજીવનનું રક્ષણ કરો.\n"
+            "More nature and wildlife Shorts: https://www.youtube.com/@lifeinnature_92\n"
+            "#Shorts #Nature #Wildlife"
+        ) if language == "gu" else (
+            f"{title}\n\n"
+            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। "
+            "प्रकृति और वन्यजीवों की रक्षा करें।\n"
+            "More Shorts: https://www.youtube.com/@lifeinnature_92\n"
+            "#Shorts #Nature #Wildlife"
+        )
+        tags = list(dict.fromkeys(topic["tags"] + ["shorts", "lifeinnature92", "india"]))
+        upload(youtube, video, title, description, tags)
+
+if __name__ == "__main__":
+    main()
