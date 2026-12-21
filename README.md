@@ -21,7 +21,6 @@ Open **Settings → Secrets and variables → Actions → New repository secret*
 | `GOOGLE_CLIENT_ID` | OAuth client ID for the Google account that owns/manages the YouTube channel |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
 | `GOOGLE_REFRESH_TOKEN` | Refresh token authorized with `https://www.googleapis.com/auth/youtube.upload` |
-| `PIXABAY_API_KEY` | Pixabay API key |
 
 Never put these values in source files, commits, README, or chat.
 
