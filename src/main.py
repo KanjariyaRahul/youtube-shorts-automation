@@ -23,7 +23,6 @@ OUTPUT = ROOT / "output"
 WORK.mkdir(exist_ok=True)
 OUTPUT.mkdir(exist_ok=True)
 
-PIXABAY_KEY = os.getenv("PIXABAY_API_KEY", "").strip()
 CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 REFRESH_TOKEN = os.getenv("GOOGLE_REFRESH_TOKEN", "").strip()
@@ -76,7 +75,6 @@ TOPICS = [
 
 def require_secrets():
     missing = [name for name, value in {
-        "PIXABAY_API_KEY": PIXABAY_KEY,
         "GOOGLE_CLIENT_ID": CLIENT_ID,
         "GOOGLE_CLIENT_SECRET": CLIENT_SECRET,
         "GOOGLE_REFRESH_TOKEN": REFRESH_TOKEN,
@@ -87,36 +85,44 @@ def require_secrets():
 def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-def get_pixabay_video(query: str, dest: Path):
+def get_commons_video(query: str, dest: Path):
+    """Search Wikimedia Commons for reusable video; no API key needed."""
     response = requests.get(
-        "https://pixabay.com/api/videos/",
-        params={"key": PIXABAY_KEY, "q": query, "video_type": "film", "safesearch": "true", "per_page": 20, "order": "popular"},
-        timeout=45,
+        "https://commons.wikimedia.org/w/api.php",
+        params={"action":"query","format":"json","generator":"search","gsrsearch":query+" filetype:video","gsrnamespace":6,"gsrlimit":30,"prop":"imageinfo","iiprop":"url|mime|extmetadata"},
+        headers={"User-Agent":"LifeInNatureShortsBot/1.0"}, timeout=45,
     )
     response.raise_for_status()
-    videos = response.json().get("hits", [])
-    if not videos:
-        raise RuntimeError(f"No Pixabay video found for: {query}")
-    random.seed(datetime.now(timezone.utc).date().isoformat() + query)
-    random.shuffle(videos)
-    for video in videos:
-        variants = video.get("videos", {})
-        candidates = sorted(
-            [v for v in variants.values() if v.get("url")],
-            key=lambda v: (v.get("width", 0) * v.get("height", 0)),
-            reverse=True,
-        )
-        if candidates:
-            url = candidates[0]["url"]
-            with requests.get(url, stream=True, timeout=90) as r:
+    pages=response.json().get("query",{}).get("pages",{})
+    candidates=[]
+    for page in pages.values():
+        info=(page.get("imageinfo") or [{}])[0]
+        if not info.get("mime","").startswith("video/") or not info.get("url"): continue
+        meta=info.get("extmetadata",{})
+        def plain(key):
+            return re.sub(r"<[^>]+>","",str(meta.get(key,{}).get("value",""))).strip()
+        title=page.get("title","Wikimedia Commons video")
+        candidates.append({
+            "url":info["url"],"title":title,
+            "artist":plain("Artist") or plain("Credit") or "Unknown",
+            "license":plain("LicenseShortName") or "See source page",
+            "page_url":"https://commons.wikimedia.org/wiki/"+quote(title.replace(" ","_"))
+        })
+    if not candidates: raise RuntimeError("No Commons video found for: "+query)
+    random.seed(datetime.now(timezone.utc).date().isoformat()+query)
+    random.shuffle(candidates)
+    for item in candidates:
+        try:
+            with requests.get(item["url"],stream=True,timeout=90) as r:
                 r.raise_for_status()
                 with dest.open("wb") as out:
-                    for chunk in r.iter_content(1024 * 1024):
-                        if chunk:
-                            out.write(chunk)
-            print(f"Footage source: Pixabay - {video.get('pageURL', '')}")
-            return
-    raise RuntimeError("Pixabay returned no downloadable video files.")
+                    for chunk in r.iter_content(1024*1024):
+                        if chunk: out.write(chunk)
+            print("Wikimedia Commons source: "+item["page_url"])
+            return item
+        except requests.RequestException:
+            dest.unlink(missing_ok=True)
+    raise RuntimeError("Commons search returned no downloadable video for: "+query)
 
 def create_srt(lines, duration, path):
     # Divide the full voice track into readable, roughly even caption windows.
@@ -149,7 +155,7 @@ def build_video(topic, language, day_key):
     audio_duration = float(probe)
     target_duration = max(30.0, min(59.0, audio_duration + 1.0))
 
-    get_pixabay_video(topic["query"], video_path)
+    source = get_commons_video(topic["query"], video_path)
     create_srt(lines, target_duration, srt_path)
 
     # Burn captions over a portrait crop; loop short clips to cover the narration.
@@ -163,7 +169,7 @@ def build_video(topic, language, day_key):
         "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", str(output_path)
     ])
-    return output_path
+    return output_path, source
 
 def youtube_client():
     creds = Credentials(
@@ -213,20 +219,22 @@ def main():
         ("hi", "title_hi", "Hindi"),
     ]:
         print(f"Creating {label} Short...")
-        video = build_video(topic, language, day_key)
+        video, source = build_video(topic, language, day_key)
         title = topic[title_key]
         description = (
             f"{title}\n\n"
             "આ વિડિયો માહિતી અને મનોરંજન માટે તૈયાર કરાયો છે. "
             "પ્રકૃતિ અને વન્યજીવનનું રક્ષણ કરો.\n"
             "More nature and wildlife Shorts: https://www.youtube.com/@lifeinnature_92\n"
+            + "Footage: " + source["title"] + " by " + source["artist"] + " | " + source["license"] + " | " + source["page_url"] + "\n"
             + "#Shorts #Nature #Wildlife"
         ) if language == "gu" else (
             f"{title}\n\n"
             "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। "
             "प्रकृति और वन्यजीवों की रक्षा करें।\n"
             "More Shorts: https://www.youtube.com/@lifeinnature_92\n"
-            "#Shorts #Nature #Wildlife"
+            + "Footage: " + source["title"] + " by " + source["artist"] + " | " + source["license"] + " | " + source["page_url"] + "\n"
+            + "#Shorts #Nature #Wildlife"
         )
         tags = list(dict.fromkeys(topic["tags"] + ["shorts", "lifeinnature92", "india"]))
         upload(youtube, video, title, description, tags)
