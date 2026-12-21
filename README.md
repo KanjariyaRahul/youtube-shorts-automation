@@ -5,7 +5,7 @@ Daily workflow for **@lifeinnature_92**. It creates one Gujarati and one Hindi v
 ## What it currently does
 
 - Runs daily at **09:00 IST** through GitHub Actions (also supports manual run).
-- Uses Pexels portrait stock footage.
+- Uses Pixabay stock footage.
 - Creates Gujarati and Hindi narration with gTTS.
 - Crops footage to 1080×1920, adds burned-in captions, and exports MP4.
 - Uploads to the configured YouTube channel with Public visibility.
@@ -21,7 +21,7 @@ Open **Settings → Secrets and variables → Actions → New repository secret*
 | `GOOGLE_CLIENT_ID` | OAuth client ID for the Google account that owns/manages the YouTube channel |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
 | `GOOGLE_REFRESH_TOKEN` | Refresh token authorized with `https://www.googleapis.com/auth/youtube.upload` |
-| `PEXELS_API_KEY` | Pexels API key |
+| `PIXABAY_API_KEY` | Pixabay API key |
 
 Never put these values in source files, commits, README, or chat.
 
@@ -38,5 +38,5 @@ Never put these values in source files, commits, README, or chat.
 - YouTube uploads are configured as **Public**. Confirm this is what you want before enabling the workflow.
 - Google OAuth must belong to an account with permission to upload to the target channel.
 - If the Google OAuth app is in Testing mode, refresh-token validity may be limited. If upload returns an authorization error, re-authorize the account and replace the refresh-token secret.
-- Pexels and gTTS are external services; their availability, terms, and rate limits apply.
+- Pixabay and gTTS are external services; their availability, terms, and rate limits apply.
 - GitHub Actions on a public repository currently provides standard hosted-runner usage without minute charges, but service policies and resource limits still apply.
