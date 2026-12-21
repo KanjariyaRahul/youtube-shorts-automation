@@ -23,7 +23,7 @@ OUTPUT = ROOT / "output"
 WORK.mkdir(exist_ok=True)
 OUTPUT.mkdir(exist_ok=True)
 
-PEXELS_KEY = os.getenv("PEXELS_API_KEY", "").strip()
+PIXABAY_KEY = os.getenv("PIXABAY_API_KEY", "").strip()
 CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 REFRESH_TOKEN = os.getenv("GOOGLE_REFRESH_TOKEN", "").strip()
@@ -76,7 +76,7 @@ TOPICS = [
 
 def require_secrets():
     missing = [name for name, value in {
-        "PEXELS_API_KEY": PEXELS_KEY,
+        "PIXABAY_API_KEY": PIXABAY_KEY,
         "GOOGLE_CLIENT_ID": CLIENT_ID,
         "GOOGLE_CLIENT_SECRET": CLIENT_SECRET,
         "GOOGLE_REFRESH_TOKEN": REFRESH_TOKEN,
@@ -87,37 +87,36 @@ def require_secrets():
 def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-def get_pexels_video(query: str, dest: Path):
-    headers = {"Authorization": PEXELS_KEY}
+def get_pixabay_video(query: str, dest: Path):
     response = requests.get(
-        "https://api.pexels.com/videos/search",
-        headers=headers,
-        params={"query": query, "orientation": "portrait", "per_page": 15},
+        "https://pixabay.com/api/videos/",
+        params={"key": PIXABAY_KEY, "q": query, "video_type": "film", "safesearch": "true", "per_page": 20, "order": "popular"},
         timeout=45,
     )
     response.raise_for_status()
-    videos = response.json().get("videos", [])
+    videos = response.json().get("hits", [])
     if not videos:
-        raise RuntimeError(f"No Pexels portrait video found for: {query}")
+        raise RuntimeError(f"No Pixabay video found for: {query}")
     random.seed(datetime.now(timezone.utc).date().isoformat() + query)
     random.shuffle(videos)
     for video in videos:
+        variants = video.get("videos", {})
         candidates = sorted(
-            video.get("video_files", []),
-            key=lambda f: (f.get("width", 0) * f.get("height", 0)),
+            [v for v in variants.values() if v.get("url")],
+            key=lambda v: (v.get("width", 0) * v.get("height", 0)),
             reverse=True,
         )
-        candidates = [f for f in candidates if f.get("link") and f.get("width", 0) < f.get("height", 0)]
         if candidates:
-            url = candidates[0]["link"]
+            url = candidates[0]["url"]
             with requests.get(url, stream=True, timeout=90) as r:
                 r.raise_for_status()
                 with dest.open("wb") as out:
                     for chunk in r.iter_content(1024 * 1024):
                         if chunk:
                             out.write(chunk)
+            print(f"Footage source: Pixabay - {video.get('pageURL', '')}")
             return
-    raise RuntimeError("Pexels returned no downloadable portrait video files.")
+    raise RuntimeError("Pixabay returned no downloadable video files.")
 
 def create_srt(lines, duration, path):
     # Divide the full voice track into readable, roughly even caption windows.
@@ -150,7 +149,7 @@ def build_video(topic, language, day_key):
     audio_duration = float(probe)
     target_duration = max(30.0, min(59.0, audio_duration + 1.0))
 
-    get_pexels_video(topic["query"], video_path)
+    get_pixabay_video(topic["query"], video_path)
     create_srt(lines, target_duration, srt_path)
 
     # Burn captions over a portrait crop; loop short clips to cover the narration.
