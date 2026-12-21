@@ -5,7 +5,7 @@ Daily workflow for **@lifeinnature_92**. It creates one Gujarati and one Hindi v
 ## What it currently does
 
 - Runs daily at **09:00 IST** through GitHub Actions (also supports manual run).
-- Uses Pixabay stock footage.
+- Searches Wikimedia Commons for video footage without requiring an API key, and includes source/license attribution in the description.
 - Creates Gujarati and Hindi narration with gTTS.
 - Crops footage to 1080×1920, adds burned-in captions, and exports MP4.
 - Uploads to the configured YouTube channel with Public visibility.
@@ -27,7 +27,7 @@ Never put these values in source files, commits, README, or chat.
 
 ## Enable and test
 
-1. Add all four secrets above.
+1. Add the three Google OAuth secrets above.
 2. Open **Actions** and enable workflows if GitHub asks.
 3. Select **Daily Gujarati and Hindi Shorts** → **Run workflow** for a manual test.
 4. Check the run logs. A successful run prints both YouTube video URLs.
@@ -38,5 +38,5 @@ Never put these values in source files, commits, README, or chat.
 - YouTube uploads are configured as **Public**. Confirm this is what you want before enabling the workflow.
 - Google OAuth must belong to an account with permission to upload to the target channel.
 - If the Google OAuth app is in Testing mode, refresh-token validity may be limited. If upload returns an authorization error, re-authorize the account and replace the refresh-token secret.
-- Pixabay and gTTS are external services; their availability, terms, and rate limits apply.
+- Wikimedia Commons footage has individual reuse licenses; the workflow adds source and license attribution. Some topics may have no suitable video and will fail safely rather than use an unverified clip. gTTS availability and service limits apply.
 - GitHub Actions on a public repository currently provides standard hosted-runner usage without minute charges, but service policies and resource limits still apply.
