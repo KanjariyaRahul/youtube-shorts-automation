@@ -230,14 +230,11 @@ def youtube_client():
     )
     creds.refresh(Request())
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
-    mine = youtube.channels().list(part="id", mine=True).execute()
-    authorized_ids = {item["id"] for item in mine.get("items", [])}
-    if CHANNEL_ID not in authorized_ids:
-        raise RuntimeError(
-            "OAuth account cannot access configured channel " + CHANNEL_ID
-            + ". Authorized IDs: " + ", ".join(sorted(authorized_ids))
-        )
-    print("Verified YouTube destination channel: " + CHANNEL_ID)
+    # Do not call channels.list(mine=True) here: it requires the
+    # youtube.readonly scope. Uploading a video only requires youtube.upload.
+    # YouTube uploads to the channel belonging to the Google account that
+    # authorized this refresh token; make sure that is the FunWild account.
+    print("OAuth token refreshed. Upload destination is the authorized YouTube account.")
     return youtube
 
 def create_thumbnail(video_path: Path, title: str, day_key: str) -> Path:
