@@ -1,17 +1,23 @@
 # FunWild – YouTube Shorts Automation
 
-Automated daily publishing of two separate Shorts to the configured YouTube channel.
+Automated publishing of six separate Shorts every day to the configured YouTube channel.
 
 ## Daily publishing plan (India time)
 
-- **08:00 IST — Nature Short:** Hindi narration, portrait nature footage, burned-in captions, and source/license attribution in the description.
-- **20:00 IST — Funny Short:** original simple 2D cartoon comedy, Hindi narration, on-screen captions, and comedy metadata.
+| Time (IST) | Video |
+|---|---|
+| 08:00 | Funny cartoon Short |
+| 10:00 | Nature Short |
+| 13:00 | Funny cartoon Short |
+| 15:00 | Nature Short |
+| 17:00 | Funny cartoon Short |
+| 19:00 | Nature Short |
 
-This is **2 Shorts per day** (one nature + one funny), not two Shorts at every workflow run.
+Each run creates and uploads one Short. Funny and nature content alternate throughout the day.
 
 ## Workflow
 
-GitHub Actions runs at 02:30 UTC (08:00 IST) and 14:30 UTC (20:00 IST). Manual `workflow_dispatch` is enabled. The script selects the video type based on the scheduled slot.
+GitHub Actions schedules runs at 02:30, 04:30, 07:30, 09:30, 11:30, and 13:30 UTC, corresponding to the six India-time slots above. Manual `workflow_dispatch` is enabled, but the script only publishes when run during a configured IST hour.
 
 ## Required GitHub Actions secrets
 
