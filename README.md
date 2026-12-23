@@ -20,7 +20,7 @@ Open **Settings → Secrets and variables → Actions → New repository secret*
 |---|---|
 | `GOOGLE_CLIENT_ID` | OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
-| `GOOGLE_REFRESH_TOKEN` | Refresh token authorized with `https://www.googleapis.com/auth/youtube.upload` |
+| `GOOGLE_REFRESH_TOKEN` | Refresh token authorized with both `https://www.googleapis.com/auth/youtube.upload` and `https://www.googleapis.com/auth/youtube.readonly` |
 
 Never put these values in source files, commits, README, or chat.
 
@@ -34,7 +34,7 @@ Changing a channel's display name or handle does not change its Channel ID. The 
 
 - Upload visibility is **Public**.
 - The Google OAuth account must own or manage the target YouTube channel and have upload permission.
-- If the refresh token belongs to a different Google account, re-authorize the correct account and replace the `GOOGLE_REFRESH_TOKEN` secret.
+- If the existing refresh token was created without the read-only scope, re-authorize the correct Google account with both scopes above and replace the `GOOGLE_REFRESH_TOKEN` secret.
 - Nature footage is sourced from Wikimedia Commons; attribution and license information are included in the description.
 - The cartoon is a simple locally generated 2D animation with Hindi TTS. It is not a high-end AI cartoon video.
 - Free services such as gTTS and Commons may occasionally fail or rate-limit a run.
