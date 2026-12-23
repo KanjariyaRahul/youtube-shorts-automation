@@ -344,7 +344,7 @@ def upload(youtube, file_path, title, description, tags, thumbnail_path, categor
     return video_id
 
 def create_cartoon_video(day_key):
-    """Create a simple original 2D cartoon Short locally; not generative AI."""
+    """Create a three-scene animated Hindi comedy Short with moving characters."""
     from PIL import Image, ImageDraw, ImageFont
 
     frames_dir = WORK / "cartoon_frames"
@@ -358,45 +358,79 @@ def create_cartoon_video(day_key):
     ]
     gTTS(text=" ".join(lines), lang="hi", slow=False).save(str(voice_path))
     try:
-        font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", 40)
-        capfont = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 32)
+        title_font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 42)
+        capfont = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 34)
     except OSError:
-        font = ImageFont.load_default()
+        title_font = ImageFont.load_default()
         capfont = ImageFont.load_default()
 
-    for i in range(200):
-        im = Image.new("RGB", (720, 1280), (190, 225, 250))
+    # Three visually distinct scenes, with character movement and changing framing.
+    for i in range(240):
+        scene = min(2, i // 80)
+        bob = int(13 * math.sin(i / 5))
+        im = Image.new("RGB", (720, 1280), [(135, 190, 245), (255, 210, 150), (135, 205, 170)][scene])
         d = ImageDraw.Draw(im)
-        d.rectangle((0, 850, 720, 1280), fill=(245, 224, 190))
-        d.rectangle((80, 760, 640, 900), fill=(115, 75, 55))
-        d.rectangle((95, 690, 625, 805), fill=(90, 145, 205))
-        bob = int(12 * math.sin(i / 7))
-        d.ellipse((235, 380+bob, 485, 650+bob), fill=(245, 190, 145), outline=(55,45,40), width=8)
-        d.pieslice((225, 345+bob, 495, 555+bob), 180, 360, fill=(55,45,40))
-        d.ellipse((300, 485+bob, 325, 510+bob), fill=(30,30,30))
-        d.ellipse((395, 485+bob, 420, 510+bob), fill=(30,30,30))
-        d.arc((330, 515+bob, 395, 575+bob), 190 if i > 70 else 10, 350 if i > 70 else 165, fill=(120,40,40), width=6)
-        shake = int(9 * math.sin(i * 1.8)) if i > 90 else 0
-        d.ellipse((510+shake, 620, 635+shake, 745), fill=(250,90,75), outline=(55,45,40), width=7)
-        d.ellipse((535+shake, 645, 610+shake, 720), fill=(255,245,210), outline=(55,45,40), width=4)
-        d.line((572+shake,680,572+shake,655), fill=(30,30,30), width=5)
-        d.line((572+shake,680,592+shake,690), fill=(30,30,30), width=5)
-        d.text((35,55), "चिंटू और उसका अलार्म 😂", font=font, fill=(35,45,70), stroke_width=1, stroke_fill="white")
-        d.rounded_rectangle((35, 1010, 685, 1200), radius=25, fill="white", outline=(45,55,75), width=4)
-        caption = lines[0] if i < 65 else (lines[1] if i < 130 else lines[2])
-        d.multiline_text((60, 1050), caption, font=capfont, fill=(25,35,55), spacing=10)
-        im.save(frames_dir / f"frame_{i:04d}.jpg", quality=88)
+        if scene == 0:  # Bedroom wide shot
+            d.rectangle((0, 820, 720, 1280), fill=(238, 220, 190))
+            d.rectangle((70, 720, 650, 950), fill=(120, 75, 55))
+            d.rounded_rectangle((95, 670, 625, 835), radius=35, fill=(75, 135, 205))
+            d.rectangle((125, 625, 300, 720), fill=(245, 240, 220))
+            alarm_x, alarm_y = 515 + int(8 * math.sin(i / 2)), 600
+        elif scene == 1:  # Mother enters from the side
+            d.rectangle((0, 900, 720, 1280), fill=(235, 205, 170))
+            d.rectangle((55, 210, 665, 900), fill=(250, 235, 210))
+            d.rectangle((95, 760, 625, 900), fill=(105, 70, 55))
+            alarm_x, alarm_y = 530, 650
+            d.ellipse((45, 430, 205, 590), fill=(110, 65, 45), outline=(40, 35, 30), width=6)
+            d.ellipse((75, 475, 95, 495), fill=(25, 25, 25))
+            d.ellipse((145, 475, 165, 495), fill=(25, 25, 25))
+            d.arc((95, 500, 150, 550), 10, 165, fill=(100, 35, 35), width=5)
+        else:  # Close-up punchline with alarm
+            d.rectangle((0, 880, 720, 1280), fill=(90, 155, 120))
+            d.ellipse((80, 220, 640, 790), fill=(245, 190, 145), outline=(55, 45, 40), width=9)
+            d.pieslice((75, 175, 645, 620), 180, 360, fill=(45, 35, 30))
+            d.ellipse((220, 430, 260, 470), fill=(25, 25, 25))
+            d.ellipse((440, 430, 480, 470), fill=(25, 25, 25))
+            d.arc((285, 480, 435, 610), 190, 350, fill=(120, 40, 40), width=9)
+            alarm_x, alarm_y = 500, 690
+
+        # Chintu's animated face remains the main subject in scenes 1 and 2.
+        if scene < 2:
+            face_x = 250 + (int(20 * math.sin(i / 8)) if scene == 1 else 0)
+            d.ellipse((face_x, 330 + bob, face_x + 230, 590 + bob),
+                      fill=(245, 190, 145), outline=(55, 45, 40), width=8)
+            d.pieslice((face_x - 8, 295 + bob, face_x + 238, 520 + bob), 180, 360, fill=(50, 38, 32))
+            d.ellipse((face_x + 62, 425 + bob, face_x + 85, 450 + bob), fill=(25, 25, 25))
+            d.ellipse((face_x + 150, 425 + bob, face_x + 173, 450 + bob), fill=(25, 25, 25))
+            d.arc((face_x + 88, 455 + bob, face_x + 150, 510 + bob), 10, 165, fill=(120, 40, 40), width=6)
+
+        # Alarm clock shakes more strongly during the punchline.
+        shake = int((12 if scene == 2 else 5) * math.sin(i * 1.8))
+        d.ellipse((alarm_x + shake, alarm_y, alarm_x + 125 + shake, alarm_y + 125),
+                  fill=(245, 75, 65), outline=(45, 35, 35), width=7)
+        d.ellipse((alarm_x + 22 + shake, alarm_y + 22, alarm_x + 103 + shake, alarm_y + 103),
+                  fill=(255, 245, 215), outline=(45, 35, 35), width=4)
+        d.line((alarm_x + 62 + shake, alarm_y + 62, alarm_x + 62 + shake, alarm_y + 38),
+               fill=(25, 25, 25), width=5)
+        d.line((alarm_x + 62 + shake, alarm_y + 62, alarm_x + 83 + shake, alarm_y + 73),
+               fill=(25, 25, 25), width=5)
+
+        d.rounded_rectangle((28, 35, 690, 125), radius=22, fill=(255, 255, 255))
+        d.text((48, 55), "FUNWILD 😂", font=title_font, fill=(30, 45, 70))
+        caption = lines[scene]
+        d.rounded_rectangle((28, 1010, 692, 1215), radius=26, fill=(15, 20, 35), outline=(255, 255, 255), width=3)
+        d.multiline_text((52, 1050), caption, font=capfont, fill=(255, 255, 255), spacing=12)
+        im.save(frames_dir / f"frame_{i:04d}.jpg", quality=90)
 
     run([
-        "ffmpeg", "-y", "-framerate", "10", "-i", str(frames_dir / "frame_%04d.jpg"),
+        "ffmpeg", "-y", "-framerate", "12", "-i", str(frames_dir / "frame_%04d.jpg"),
         "-i", str(voice_path), "-shortest",
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
         "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
         "-movflags", "+faststart", str(output_path)
     ])
     return output_path
-
 
 def main():
     require_secrets()
