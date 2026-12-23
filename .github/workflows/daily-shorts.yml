@@ -2,6 +2,14 @@ name: Daily Nature and Funny Shorts
 
 on:
   workflow_dispatch:
+    inputs:
+      content_type:
+        description: "Choose which Short to create when running manually"
+        required: true
+        type: choice
+        options:
+          - funny
+          - nature
   schedule:
     # 08:00, 10:00, 13:00, 15:00, 17:00, 19:00 IST
     # GitHub cron uses UTC: 02:30, 04:30, 07:30, 09:30, 11:30, 13:30
@@ -42,4 +50,5 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           YOUTUBE_CHANNEL_ID: UCXg85Tkaa2FpTIKQcxDm2Cw
+          MANUAL_CONTENT_TYPE: ${{ inputs.content_type }}
         run: python src/main.py
