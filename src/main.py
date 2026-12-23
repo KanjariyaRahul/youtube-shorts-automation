@@ -333,10 +333,10 @@ def main():
         nature_video, source = build_video(topic, "hi", day_key)
         nature_title = topic["title_hi"]
         nature_description = (
-            f"{nature_title} | FunWild\\n\\n"
-            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\\n"
+            f"{nature_title} | FunWild\n\n"
+            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\n"
             "Footage: " + source["title"] + " by " + source["artist"] + " | "
-            + source["license"] + " | " + source["page_url"] + "\\n"
+            + source["license"] + " | " + source["page_url"] + "\n"
             + "#FunWild #Shorts #Nature #Wildlife"
         )
         upload(youtube, nature_video, nature_title, nature_description,
@@ -348,7 +348,7 @@ def main():
             youtube,
             cartoon_video,
             "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts",
-            "हँसी और मस्ती का नया वीडियो! 😂\\nऐसे ही मजेदार Shorts के लिए FunWild को Subscribe करें।\\n#FunWild #Shorts #Cartoon #Funny #Comedy",
+            "हँसी और मस्ती का नया वीडियो! 😂\nऐसे ही मजेदार Shorts के लिए FunWild को Subscribe करें।\n#FunWild #Shorts #Cartoon #Funny #Comedy",
             ["shorts", "cartoon", "funny", "comedy", "hindi", "animation", "funwild"],
         )
 
