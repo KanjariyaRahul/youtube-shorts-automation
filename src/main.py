@@ -321,30 +321,36 @@ def create_cartoon_video(day_key):
 def main():
     require_secrets()
     now_utc = datetime.now(timezone.utc)
-    day = now_utc.date()
-    run_key = now_utc.strftime("%Y%m%d_%H%M")
-    day_key = run_key
-    topic = TOPICS[(day.timetuple().tm_yday + now_utc.hour) % len(TOPICS)]
+    # Scheduled slots: 02:30 UTC (08:00 IST) = nature;
+    #                  14:30 UTC (20:00 IST) = funny.
+    is_nature_slot = now_utc.hour < 12
+    day_key = now_utc.strftime("%Y%m%d_%H%M")
     youtube = youtube_client()
 
-    print("Creating Hindi nature Short...")
-    nature_video, source = build_video(topic, "hi", day_key)
-    nature_title = topic["title_hi"]
-    nature_description = (
-        f"{nature_title}\n\n"
-        "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\n"
-        "Footage: " + source["title"] + " by " + source["artist"] + " | "
-        + source["license"] + " | " + source["page_url"] + "\n"
-        + "#Shorts #Nature #Wildlife"
-    )
-    upload(youtube, nature_video, nature_title, nature_description,
-           list(dict.fromkeys(topic["tags"] + ["shorts", "nature", "india"])))
-
-    print("Creating Hindi cartoon comedy Short...")
-    cartoon_video = create_cartoon_video(day_key)
-    upload(youtube, cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts",
-           "चिंटू और उसके अलार्म की मजेदार कहानी 😂\n#Shorts #Cartoon #Funny #Comedy",
-           ["shorts", "cartoon", "funny", "comedy", "hindi", "animation"])
+    if is_nature_slot:
+        topic = TOPICS[(now_utc.timetuple().tm_yday + now_utc.hour) % len(TOPICS)]
+        print("Creating the daily Hindi nature Short...")
+        nature_video, source = build_video(topic, "hi", day_key)
+        nature_title = topic["title_hi"]
+        nature_description = (
+            f"{nature_title} | FunWild\\n\\n"
+            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\\n"
+            "Footage: " + source["title"] + " by " + source["artist"] + " | "
+            + source["license"] + " | " + source["page_url"] + "\\n"
+            + "#FunWild #Shorts #Nature #Wildlife"
+        )
+        upload(youtube, nature_video, nature_title, nature_description,
+               list(dict.fromkeys(topic["tags"] + ["shorts", "nature", "wildlife", "funwild"])))
+    else:
+        print("Creating the daily Hindi funny cartoon Short...")
+        cartoon_video = create_cartoon_video(day_key)
+        upload(
+            youtube,
+            cartoon_video,
+            "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts",
+            "हँसी और मस्ती का नया वीडियो! 😂\\nऐसे ही मजेदार Shorts के लिए FunWild को Subscribe करें।\\n#FunWild #Shorts #Cartoon #Funny #Comedy",
+            ["shorts", "cartoon", "funny", "comedy", "hindi", "animation", "funwild"],
+        )
 
 
 if __name__ == "__main__":
