@@ -225,7 +225,8 @@ def youtube_client():
         token_uri="https://oauth2.googleapis.com/token",
         client_id=CLIENT_ID,
         client_secret=CLIENT_SECRET,
-        scopes=["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"],
+        # Use the scopes already granted when this refresh token was created.
+        # Re-requesting scopes during refresh can trigger invalid_scope.
     )
     creds.refresh(Request())
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
