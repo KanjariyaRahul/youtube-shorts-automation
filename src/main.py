@@ -324,19 +324,27 @@ def main():
     now_ist = now_utc + timedelta(hours=5, minutes=30)
     # Daily IST schedule: 08:00 funny, 10:00 nature, 13:00 funny,
     # 15:00 nature, 17:00 funny, 19:00 nature.
-    slot_type = {
-        8: "funny",
-        10: "nature",
-        13: "funny",
-        15: "nature",
-        17: "funny",
-        19: "nature",
-    }.get(now_ist.hour)
-    if slot_type is None:
-        raise RuntimeError(
-            f"No publishing slot configured for {now_ist:%H:%M} IST. "
-            "Use a scheduled GitHub Actions run."
-        )
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        slot_type = os.getenv("MANUAL_CONTENT_TYPE", "").strip().lower()
+        if slot_type not in ("funny", "nature"):
+            raise RuntimeError(
+                "For a manual run, choose content_type as 'funny' or 'nature' "
+                "in the GitHub Actions Run workflow form."
+            )
+        print(f"Manual run selected: {slot_type}")
+    else:
+        slot_type = {
+            8: "funny",
+            10: "nature",
+            13: "funny",
+            15: "nature",
+            17: "funny",
+            19: "nature",
+        }.get(now_ist.hour)
+        if slot_type is None:
+            raise RuntimeError(
+                f"No scheduled publishing slot configured for {now_ist:%H:%M} IST."
+            )
     is_nature_slot = slot_type == "nature"
     day_key = now_ist.strftime("%Y%m%d_%H%M")
     youtube = youtube_client()
