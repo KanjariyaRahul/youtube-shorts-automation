@@ -324,8 +324,9 @@ def main():
     now_ist = now_utc + timedelta(hours=5, minutes=30)
     # Daily IST schedule: 08:00 funny, 10:00 nature, 13:00 funny,
     # 15:00 nature, 17:00 funny, 19:00 nature.
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        slot_type = os.getenv("MANUAL_CONTENT_TYPE", "").strip().lower()
+    manual_content_type = os.getenv("MANUAL_CONTENT_TYPE", "").strip().lower()
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" or manual_content_type in ("funny", "nature"):
+        slot_type = manual_content_type
         if slot_type not in ("funny", "nature"):
             raise RuntimeError(
                 "For a manual run, choose content_type as 'funny' or 'nature' "
