@@ -7,7 +7,7 @@ import math
 import random
 import subprocess
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -321,10 +321,24 @@ def create_cartoon_video(day_key):
 def main():
     require_secrets()
     now_utc = datetime.now(timezone.utc)
-    # Scheduled slots: 02:30 UTC (08:00 IST) = nature;
-    #                  14:30 UTC (20:00 IST) = funny.
-    is_nature_slot = now_utc.hour < 12
-    day_key = now_utc.strftime("%Y%m%d_%H%M")
+    now_ist = now_utc + timedelta(hours=5, minutes=30)
+    # Daily IST schedule: 08:00 funny, 10:00 nature, 13:00 funny,
+    # 15:00 nature, 17:00 funny, 19:00 nature.
+    slot_type = {
+        8: "funny",
+        10: "nature",
+        13: "funny",
+        15: "nature",
+        17: "funny",
+        19: "nature",
+    }.get(now_ist.hour)
+    if slot_type is None:
+        raise RuntimeError(
+            f"No publishing slot configured for {now_ist:%H:%M} IST. "
+            "Use a scheduled GitHub Actions run."
+        )
+    is_nature_slot = slot_type == "nature"
+    day_key = now_ist.strftime("%Y%m%d_%H%M")
     youtube = youtube_client()
 
     if is_nature_slot:
