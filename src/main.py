@@ -239,19 +239,85 @@ def youtube_client():
     print("Verified YouTube destination channel: " + CHANNEL_ID)
     return youtube
 
-def upload(youtube, file_path, title, description, tags):
+def create_thumbnail(video_path: Path, title: str, day_key: str) -> Path:
+    """Create a 1280x720 branded thumbnail from a frame of the finished Short."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    frame_path = WORK / f"thumbnail_frame_{day_key}.jpg"
+    thumbnail_path = OUTPUT / f"{day_key}_thumbnail.jpg"
+    run([
+        "ffmpeg", "-y", "-ss", "1", "-i", str(video_path),
+        "-frames:v", "1", "-vf",
+        "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720",
+        "-q:v", "2", str(frame_path)
+    ])
+
+    image = Image.open(frame_path).convert("RGB")
+    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(overlay)
+    # Dark lower panel keeps Hindi title readable over any footage.
+    for y in range(390, 720):
+        alpha = int(35 + 185 * ((y - 390) / 330))
+        draw.line((0, y, 1280, y), fill=(0, 0, 0, alpha), width=1)
+    draw.rounded_rectangle((42, 38, 300, 112), radius=24, fill=(255, 255, 255, 225))
+    image = Image.alpha_composite(image.convert("RGBA"), overlay)
+    draw = ImageDraw.Draw(image)
+    try:
+        brand_font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 38
+        )
+        title_font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 66
+        )
+    except OSError:
+        brand_font = ImageFont.load_default()
+        title_font = ImageFont.load_default()
+
+    draw.text((68, 48), "FunWild", font=brand_font, fill=(20, 35, 55, 255))
+    # Fit the title into two lines without clipping.
+    words = title.replace("|", " ").split()
+    lines, current = [], ""
+    for word in words:
+        candidate = f"{current} {word}".strip()
+        if draw.textbbox((0, 0), candidate, font=title_font)[2] <= 1160:
+            current = candidate
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
+    lines = lines[:2]
+    while lines and any(draw.textbbox((0, 0), line, font=title_font)[2] > 1160 for line in lines):
+        title_font = ImageFont.truetype(
+            "/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 48
+        )
+        break
+    y = 475 if len(lines) == 1 else 445
+    for line in lines:
+        draw.text((58, y), line, font=title_font, fill=(255, 255, 255, 255),
+                  stroke_width=2, stroke_fill=(0, 0, 0, 180))
+        y += 92
+    image.convert("RGB").save(thumbnail_path, "JPEG", quality=92, optimize=True)
+    frame_path.unlink(missing_ok=True)
+    print(f"Thumbnail created: {thumbnail_path}")
+    return thumbnail_path
+
+
+def upload(youtube, file_path, title, description, tags, thumbnail_path, category_id="15"):
     body = {
         "snippet": {
             "title": title[:100],
-            "description": description,
-            "tags": tags[:15],
-            "categoryId": "15",
+            "description": description[:5000],
+            "tags": list(dict.fromkeys(tags))[:15],
+            "categoryId": category_id,
         },
         "status": {
             "privacyStatus": "public",
             "selfDeclaredMadeForKids": False,
         },
     }
+    print("Uploading video metadata: title, description, hashtags and tags...")
     media = MediaFileUpload(str(file_path), mimetype="video/mp4", resumable=True, chunksize=8 * 1024 * 1024)
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
     response = None
@@ -260,6 +326,16 @@ def upload(youtube, file_path, title, description, tags):
         if status:
             print(f"Upload progress: {int(status.progress() * 100)}%")
     video_id = response["id"]
+
+    # Apply the generated custom thumbnail after YouTube creates the video.
+    try:
+        thumb_media = MediaFileUpload(str(thumbnail_path), mimetype="image/jpeg")
+        youtube.thumbnails().set(videoId=video_id, media_body=thumb_media).execute()
+        print("CUSTOM THUMBNAIL SET successfully.")
+    except Exception as exc:
+        # Do not lose a successful video upload if YouTube rejects thumbnail updates.
+        print(f"WARNING: Video uploaded, but custom thumbnail could not be set: {exc}")
+
     print(f"PUBLIC VIDEO: https://www.youtube.com/watch?v={video_id}")
     return video_id
 
@@ -354,25 +430,41 @@ def main():
         topic = TOPICS[(now_utc.timetuple().tm_yday + now_utc.hour) % len(TOPICS)]
         print("Creating the daily Hindi nature Short...")
         nature_video, source = build_video(topic, "hi", day_key)
-        nature_title = topic["title_hi"]
+        nature_title = topic["title_hi"] + " | Nature Facts #Shorts"
         nature_description = (
-            f"{nature_title} | FunWild\n\n"
-            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\n"
-            "Footage: " + source["title"] + " by " + source["artist"] + " | "
-            + source["license"] + " | " + source["page_url"] + "\n"
-            + "#FunWild #Shorts #Nature #Wildlife"
+            f"{nature_title}\n\n"
+            "प्रकृति और वन्यजीवों की दुनिया से जुड़ी रोचक जानकारी इस Short में देखें। "
+            "ऐसे ही मजेदार और जानकारीपूर्ण वीडियो के लिए FunWild चैनल को Subscribe करें।\n\n"
+            "🎬 Footage credit: " + source["title"] + "\n"
+            "👤 Creator: " + source["artist"] + "\n"
+            "📄 License: " + source["license"] + "\n"
+            "🔗 Source: " + source["page_url"] + "\n\n"
+            "#FunWild #Shorts #Nature #Wildlife #NatureFacts"
         )
+        nature_tags = list(dict.fromkeys(
+            topic["tags"] + ["funwild", "nature facts", "wild animals", "hindi facts", "youtube shorts"]
+        ))
+        nature_thumbnail = create_thumbnail(nature_video, nature_title, day_key)
         upload(youtube, nature_video, nature_title, nature_description,
-               list(dict.fromkeys(topic["tags"] + ["shorts", "nature", "wildlife", "funwild"])))
+               nature_tags, nature_thumbnail, category_id="15")
     else:
         print("Creating the daily Hindi funny cartoon Short...")
         cartoon_video = create_cartoon_video(day_key)
+        funny_title = "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts"
+        funny_description = (
+            "चिंटू सुबह जल्दी उठना चाहता था, लेकिन अलार्म के साथ क्या हुआ? 😂 "
+            "देखिए यह मजेदार Hindi cartoon Short!\n\n"
+            "ऐसे ही Funny Cartoon और मजेदार Shorts के लिए FunWild को Subscribe करें।\n\n"
+            "#FunWild #Shorts #Funny #Cartoon #Comedy"
+        )
+        funny_tags = [
+            "funwild", "funny", "hindi comedy", "funny cartoon", "cartoon shorts",
+            "comedy video", "chintu cartoon", "hindi animation", "youtube shorts"
+        ]
+        funny_thumbnail = create_thumbnail(cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂", day_key)
         upload(
-            youtube,
-            cartoon_video,
-            "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts",
-            "हँसी और मस्ती का नया वीडियो! 😂\nऐसे ही मजेदार Shorts के लिए FunWild को Subscribe करें।\n#FunWild #Shorts #Cartoon #Funny #Comedy",
-            ["shorts", "cartoon", "funny", "comedy", "hindi", "animation", "funwild"],
+            youtube, cartoon_video, funny_title, funny_description,
+            funny_tags, funny_thumbnail, category_id="23"
         )
 
 
