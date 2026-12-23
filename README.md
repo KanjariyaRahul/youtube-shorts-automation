@@ -1,16 +1,16 @@
 # YouTube Shorts Automation
 
-Daily workflow for **@lifeinnature_92**. It creates one Gujarati and one Hindi vertical nature/wildlife facts Short, adds a TTS voiceover and captions, then uploads both as **Public** videos.
+Automation for the YouTube channel configured by `YOUTUBE_CHANNEL_ID`.
 
-## What it currently does
+## What each run creates
 
-- Runs daily at **09:00 IST** through GitHub Actions (also supports manual run).
-- Searches Wikimedia Commons for video footage without requiring an API key, and includes source/license attribution in the description.
-- Creates Gujarati and Hindi narration with gTTS.
-- Crops footage to 1080×1920, adds burned-in captions, and exports MP4.
-- Uploads to the configured YouTube channel with Public visibility.
+- One Hindi nature/wildlife facts Short using Wikimedia Commons footage, Hindi gTTS narration and captions.
+- One original simple 2D cartoon comedy Short, drawn locally with Pillow and rendered with FFmpeg. This is basic 2D animation, not cinematic AI-generated animation.
+- Both videos are uploaded as **Public**.
 
-This first version uses a small curated evergreen topic library. It does **not** yet perform live trend discovery, generate original animated characters, or create cinematic 2D/3D animation. Stock footage availability and free-service limits can affect a run.
+## Schedule
+
+GitHub Actions runs at **08:00, 14:00 and 20:00 India time** every day. That is six Shorts daily: three nature and three cartoon. Manual workflow dispatch is also available.
 
 ## Required GitHub Actions secrets
 
@@ -18,24 +18,23 @@ Open **Settings → Secrets and variables → Actions → New repository secret*
 
 | Secret name | Value |
 |---|---|
-| `GOOGLE_CLIENT_ID` | OAuth client ID for the Google account that owns/manages the YouTube channel |
+| `GOOGLE_CLIENT_ID` | OAuth client ID |
 | `GOOGLE_CLIENT_SECRET` | OAuth client secret |
 | `GOOGLE_REFRESH_TOKEN` | Refresh token authorized with `https://www.googleapis.com/auth/youtube.upload` |
 
 Never put these values in source files, commits, README, or chat.
 
-## Enable and test
+## Channel safety check
 
-1. Add the three Google OAuth secrets above.
-2. Open **Actions** and enable workflows if GitHub asks.
-3. Select **Daily Gujarati and Hindi Shorts** → **Run workflow** for a manual test.
-4. Check the run logs. A successful run prints both YouTube video URLs.
-5. The scheduled run starts daily at 09:00 India time.
+The workflow currently targets channel ID `UCXg85Tkaa2FpTIKQcxDm2Cw`. Before uploading, the script checks that the Google OAuth account can access that exact channel. If the OAuth account cannot access it, the run stops instead of uploading to another channel.
+
+Changing a channel's display name or handle does not change its Channel ID. The ID is the stable channel identifier.
 
 ## Important
 
-- YouTube uploads are configured as **Public**. Confirm this is what you want before enabling the workflow.
-- Google OAuth must belong to an account with permission to upload to the target channel.
-- If the Google OAuth app is in Testing mode, refresh-token validity may be limited. If upload returns an authorization error, re-authorize the account and replace the refresh-token secret.
-- Wikimedia Commons footage has individual reuse licenses; the workflow adds source and license attribution. Some topics may have no suitable video and will fail safely rather than use an unverified clip. gTTS availability and service limits apply.
-- GitHub Actions on a public repository currently provides standard hosted-runner usage without minute charges, but service policies and resource limits still apply.
+- Upload visibility is **Public**.
+- The Google OAuth account must own or manage the target YouTube channel and have upload permission.
+- If the refresh token belongs to a different Google account, re-authorize the correct account and replace the `GOOGLE_REFRESH_TOKEN` secret.
+- Nature footage is sourced from Wikimedia Commons; attribution and license information are included in the description.
+- The cartoon is a simple locally generated 2D animation with Hindi TTS. It is not a high-end AI cartoon video.
+- Free services such as gTTS and Commons may occasionally fail or rate-limit a run.
