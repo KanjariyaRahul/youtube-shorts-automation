@@ -1,16 +1,17 @@
-# YouTube Shorts Automation
+# FunWild – YouTube Shorts Automation
 
-Automation for the YouTube channel configured by `YOUTUBE_CHANNEL_ID`.
+Automated daily publishing of two separate Shorts to the configured YouTube channel.
 
-## What each run creates
+## Daily publishing plan (India time)
 
-- One Hindi nature/wildlife facts Short using Wikimedia Commons footage, Hindi gTTS narration and captions.
-- One original simple 2D cartoon comedy Short, drawn locally with Pillow and rendered with FFmpeg. This is basic 2D animation, not cinematic AI-generated animation.
-- Both videos are uploaded as **Public**.
+- **08:00 IST — Nature Short:** Hindi narration, portrait nature footage, burned-in captions, and source/license attribution in the description.
+- **20:00 IST — Funny Short:** original simple 2D cartoon comedy, Hindi narration, on-screen captions, and comedy metadata.
 
-## Schedule
+This is **2 Shorts per day** (one nature + one funny), not two Shorts at every workflow run.
 
-GitHub Actions runs at **08:00, 14:00 and 20:00 India time** every day. That is six Shorts daily: three nature and three cartoon. Manual workflow dispatch is also available.
+## Workflow
+
+GitHub Actions runs at 02:30 UTC (08:00 IST) and 14:30 UTC (20:00 IST). Manual `workflow_dispatch` is enabled. The script selects the video type based on the scheduled slot.
 
 ## Required GitHub Actions secrets
 
@@ -26,15 +27,15 @@ Never put these values in source files, commits, README, or chat.
 
 ## Channel safety check
 
-The workflow currently targets channel ID `UCXg85Tkaa2FpTIKQcxDm2Cw`. Before uploading, the script checks that the Google OAuth account can access that exact channel. If the OAuth account cannot access it, the run stops instead of uploading to another channel.
+The workflow targets channel ID `UCXg85Tkaa2FpTIKQcxDm2Cw`. Before uploading, the script verifies that the Google OAuth account can access that exact channel. If it cannot, the run stops instead of uploading to a different channel.
 
-Changing a channel's display name or handle does not change its Channel ID. The ID is the stable channel identifier.
+Changing a channel's display name or handle does not change its Channel ID.
 
-## Important
+## Editing and content notes
 
-- Upload visibility is **Public**.
-- The Google OAuth account must own or manage the target YouTube channel and have upload permission.
-- If the existing refresh token was created without the read-only scope, re-authorize the correct Google account with both scopes above and replace the `GOOGLE_REFRESH_TOKEN` secret.
+- Videos are rendered in vertical 1080×1920 format with Hindi narration and captions.
 - Nature footage is sourced from Wikimedia Commons; attribution and license information are included in the description.
-- The cartoon is a simple locally generated 2D animation with Hindi TTS. It is not a high-end AI cartoon video.
-- Free services such as gTTS and Commons may occasionally fail or rate-limit a run.
+- The funny video is a simple locally generated 2D animation using Pillow and FFmpeg. It is not a cinematic generative-AI cartoon.
+- Free services such as gTTS and Wikimedia Commons may occasionally fail or rate-limit a run.
+- Upload visibility remains **Public**.
+- The YouTube channel display name itself is not changed by this repository workflow.
