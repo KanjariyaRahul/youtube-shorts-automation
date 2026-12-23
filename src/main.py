@@ -86,119 +86,79 @@ def require_secrets():
 def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
-def get_commons_video(query: str, dest: Path):
-    """Search Wikimedia Commons broadly and download a playable video."""
+def get_commons_video(query: str, dest_dir: Path, count: int = 4):
+    """Find and download several distinct openly licensed Commons video clips."""
     search_terms = list(dict.fromkeys([
-        query,
-        "nature video",
-        "wildlife video",
-        "forest video",
-        "animals video",
-        "landscape video",
-        "sunrise video",
-        "birds video",
+        query, "nature wildlife video", "forest animals video",
+        "ocean underwater video", "birds flying video",
+        "mountain landscape video", "sunrise nature video",
     ]))
     headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (video sourcing)"}
-    candidates = []
-    seen_titles = set()
-
+    candidates, seen_titles = [], set()
     for term in search_terms:
         try:
             response = requests.get(
                 "https://commons.wikimedia.org/w/api.php",
                 params={
-                    "action": "query",
-                    "format": "json",
-                    "generator": "search",
-                    # Do not add filetype:video here: Commons search can return
-                    # zero results for that operator. Search broadly, then MIME-filter.
-                    "gsrsearch": term,
-                    "gsrnamespace": 6,
-                    "gsrlimit": 100,
-                    "gsrwhat": "text",
-                    "prop": "imageinfo",
-                    "iiprop": "url|mime|extmetadata",
+                    "action": "query", "format": "json", "generator": "search",
+                    "gsrsearch": term, "gsrnamespace": 6, "gsrlimit": 100,
+                    "prop": "imageinfo", "iiprop": "url|mime|extmetadata",
                 },
-                headers=headers,
-                timeout=45,
+                headers=headers, timeout=45,
             )
             response.raise_for_status()
-            payload = response.json()
-            if payload.get("error"):
-                print(f"Commons API error for '{term}': {payload['error']}")
-                continue
-            pages = payload.get("query", {}).get("pages", {})
+            pages = response.json().get("query", {}).get("pages", {})
             for page in pages.values():
                 info = (page.get("imageinfo") or [{}])[0]
-                title = page.get("title", "Wikimedia Commons video")
+                title, url = page.get("title", "Commons video"), info.get("url", "")
                 mime = info.get("mime", "").lower()
-                url = info.get("url", "")
-                if title in seen_titles or not url:
-                    continue
-                if not (mime.startswith("video/") or mime in ("application/ogg",)):
+                if not url or title in seen_titles or not mime.startswith("video/"):
                     continue
                 seen_titles.add(title)
                 meta = info.get("extmetadata", {})
-
                 def plain(key):
-                    return re.sub(
-                        r"<[^>]+>", "",
-                        str(meta.get(key, {}).get("value", ""))
-                    ).strip()
-
+                    return re.sub(r"<[^>]+>", "", str(meta.get(key, {}).get("value", ""))).strip()
                 candidates.append({
-                    "url": url,
-                    "title": title,
+                    "url": url, "title": title,
                     "artist": plain("Artist") or plain("Credit") or "Unknown",
                     "license": plain("LicenseShortName") or "See source page",
                     "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
                 })
-            if candidates:
-                print(f"Commons found {len(candidates)} video candidate(s) using: {term}")
         except (requests.RequestException, ValueError) as exc:
             print(f"Commons search failed for '{term}': {exc}")
-
     if not candidates:
-        raise RuntimeError(
-            "Wikimedia Commons returned no video files for the fallback searches. "
-            "Check the Commons API response or use another video provider."
-        )
+        raise RuntimeError("Wikimedia Commons returned no video files for the search terms.")
 
     random.seed(datetime.now(timezone.utc).date().isoformat() + query)
     random.shuffle(candidates)
-    errors = []
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    downloaded, errors = [], []
     for item in candidates:
-        for attempt, wait_seconds in enumerate((0, 8, 20, 40), start=1):
-            try:
-                with requests.get(
-                    item["url"].split("?")[0],
-                    stream=True,
-                    timeout=90,
-                    headers={**headers, "Referer": "https://commons.wikimedia.org/"},
-                ) as r:
-                    if r.status_code == 429:
-                        retry_after = r.headers.get("Retry-After")
-                        delay = int(retry_after) if retry_after and retry_after.isdigit() else wait_seconds
-                        if attempt < 4:
-                            print(f"Commons rate-limited download; waiting {delay}s (attempt {attempt}/4)")
-                            time.sleep(delay)
-                            continue
-                    r.raise_for_status()
-                    with dest.open("wb") as out:
-                        for chunk in r.iter_content(1024 * 1024):
-                            if chunk:
-                                out.write(chunk)
-                if not dest.exists() or dest.stat().st_size == 0:
-                    raise RuntimeError("Downloaded file is empty")
-                print("Wikimedia Commons source: " + item["page_url"])
-                return item
-            except (requests.RequestException, OSError, RuntimeError) as exc:
-                errors.append(f"{item['title']} (attempt {attempt}): {exc}")
-                dest.unlink(missing_ok=True)
-                if attempt < 4 and isinstance(exc, requests.RequestException) and getattr(exc.response, "status_code", None) == 429:
-                    continue
-                break
-    raise RuntimeError("Commons candidates could not be downloaded: " + " | ".join(errors[:5]))
+        if len(downloaded) >= count:
+            break
+        dest = dest_dir / f"clip_{len(downloaded) + 1:02d}.mp4"
+        try:
+            with requests.get(
+                item["url"].split("?")[0], stream=True, timeout=90,
+                headers={**headers, "Referer": "https://commons.wikimedia.org/"},
+            ) as response:
+                response.raise_for_status()
+                with dest.open("wb") as out:
+                    for chunk in response.iter_content(1024 * 1024):
+                        if chunk:
+                            out.write(chunk)
+            if not dest.exists() or dest.stat().st_size == 0:
+                raise RuntimeError("Downloaded file is empty")
+            item["local_path"] = dest
+            downloaded.append(item)
+            print("Downloaded Commons footage: " + item["page_url"])
+        except (requests.RequestException, OSError, RuntimeError) as exc:
+            errors.append(f"{item['title']}: {exc}")
+            dest.unlink(missing_ok=True)
+    if not downloaded:
+        raise RuntimeError("Commons videos were found but none could be downloaded: " + " | ".join(errors[:4]))
+    print(f"Using {len(downloaded)} separate video clips for the Short.")
+    return downloaded
 
 def create_srt(lines, duration, path):
     # Divide the full voice track into readable, roughly even caption windows.
@@ -218,34 +178,51 @@ def create_srt(lines, duration, path):
 def build_video(topic, language, day_key):
     lines = topic[language]
     voice_path = WORK / f"{language}_{day_key}.mp3"
-    video_path = WORK / f"{language}_{day_key}_source.mp4"
+    clips_dir = WORK / f"{language}_{day_key}_clips"
     srt_path = WORK / f"{language}_{day_key}.srt"
     output_path = OUTPUT / f"{day_key}_{language}_short.mp4"
 
-    # gTTS supports Gujarati (gu) and Hindi (hi); no paid TTS API is used.
     gTTS(text=" ".join(lines), lang=language, slow=False).save(str(voice_path))
     probe = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", str(voice_path)
     ], text=True).strip()
     audio_duration = float(probe)
-    target_duration = max(30.0, min(59.0, audio_duration + 1.0))
-
-    source = get_commons_video(topic["query"], video_path)
+    target_duration = max(15.0, min(59.0, audio_duration + 1.0))
+    sources = get_commons_video(topic["query"], clips_dir, count=4)
     create_srt(lines, target_duration, srt_path)
 
-    # Burn captions over a portrait crop; loop short clips to cover the narration.
-    subtitle_filter = f"subtitles='{srt_path.as_posix()}':force_style='FontName=Noto Sans,FontSize=18,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=150'"
-    run([
-        "ffmpeg", "-y", "-stream_loop", "-1", "-i", str(video_path), "-i", str(voice_path),
-        "-t", f"{target_duration:.2f}",
-        "-vf", f"scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,{subtitle_filter}",
-        "-map", "0:v:0", "-map", "1:a:0",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
-        "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", str(output_path)
-    ])
-    return output_path, source
+    # Build a fast-paced montage: several different moving shots, each cropped
+    # to vertical 9:16, with captions burned into the picture.
+    segment_duration = target_duration / len(sources)
+    inputs, filters, labels = [], [], []
+    for index, source in enumerate(sources):
+        inputs.extend(["-stream_loop", "-1", "-i", str(source["local_path"])])
+        filters.append(
+            f"[{index}:v]trim=duration={segment_duration:.3f},setpts=PTS-STARTPTS,"
+            "scale=1080:1920:force_original_aspect_ratio=increase,"
+            "crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+            f"[v{index}]"
+        )
+        labels.append(f"[v{index}]")
+    filters.append(
+        "".join(labels) + f"concat=n={len(sources)}:v=1:a=0,"
+        f"subtitles='{srt_path.as_posix()}':force_style="
+        "'FontName=Noto Sans,FontSize=18,PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,"
+        "Alignment=2,MarginV=150'[vout]"
+    )
+    command = ["ffmpeg", "-y", *inputs, "-i", str(voice_path),
+               "-filter_complex", ";".join(filters),
+               "-map", "[vout]", "-map", f"{len(sources)}:a:0?",
+               "-t", f"{target_duration:.2f}",
+               "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
+               "-c:a", "aac", "-b:a", "128k", "-shortest",
+               "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output_path)]
+    # The narration is the only audio track; map it explicitly.
+    command[command.index("-map", command.index("-filter_complex") + 1) + 1] = f"{len(sources)}:a:0"
+    run(command)
+    return output_path, sources
 
 def youtube_client():
     creds = Credentials(
@@ -456,16 +433,17 @@ def main():
     if is_nature_slot:
         topic = TOPICS[(now_utc.timetuple().tm_yday + now_utc.hour) % len(TOPICS)]
         print("Creating the daily Hindi nature Short...")
-        nature_video, source = build_video(topic, "hi", day_key)
+        nature_video, sources = build_video(topic, "hi", day_key)
         nature_title = topic["title_hi"] + " | Nature Facts #Shorts"
         nature_description = (
             f"{nature_title}\n\n"
             "प्रकृति और वन्यजीवों की दुनिया से जुड़ी रोचक जानकारी इस Short में देखें। "
             "ऐसे ही मजेदार और जानकारीपूर्ण वीडियो के लिए FunWild चैनल को Subscribe करें।\n\n"
-            "🎬 Footage credit: " + source["title"] + "\n"
-            "👤 Creator: " + source["artist"] + "\n"
-            "📄 License: " + source["license"] + "\n"
-            "🔗 Source: " + source["page_url"] + "\n\n"
+            "🎬 Footage credits (Wikimedia Commons):\n" +
+            "\n".join(
+                f"- {item['title']} | {item['artist']} | {item['license']} | {item['page_url']}"
+                for item in sources
+            ) + "\n\n"
             "#FunWild #Shorts #Nature #Wildlife #NatureFacts"
         )
         nature_tags = list(dict.fromkeys(
