@@ -228,7 +228,16 @@ def youtube_client():
         scopes=["https://www.googleapis.com/auth/youtube.upload"],
     )
     creds.refresh(Request())
-    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    mine = youtube.channels().list(part="id", mine=True).execute()
+    authorized_ids = {item["id"] for item in mine.get("items", [])}
+    if CHANNEL_ID not in authorized_ids:
+        raise RuntimeError(
+            "OAuth account cannot access configured channel " + CHANNEL_ID
+            + ". Authorized IDs: " + ", ".join(sorted(authorized_ids))
+        )
+    print("Verified YouTube destination channel: " + CHANNEL_ID)
+    return youtube
 
 def upload(youtube, file_path, title, description, tags):
     body = {
@@ -254,6 +263,61 @@ def upload(youtube, file_path, title, description, tags):
     print(f"PUBLIC VIDEO: https://www.youtube.com/watch?v={video_id}")
     return video_id
 
+def create_cartoon_video(day_key):
+    """Create a simple original 2D cartoon Short locally; not generative AI."""
+    from PIL import Image, ImageDraw, ImageFont
+
+    frames_dir = WORK / "cartoon_frames"
+    frames_dir.mkdir(exist_ok=True)
+    voice_path = WORK / f"cartoon_{day_key}.mp3"
+    output_path = OUTPUT / f"{day_key}_cartoon_short.mp4"
+    lines = [
+        "चिंटू ने कहा, कल से मैं सुबह पाँच बजे उठूँगा!",
+        "माँ बोली, पहले आज तो बिस्तर से उठ जा!",
+        "चिंटू बोला, अलार्म तो बजा था… मैंने उसे भी सुला दिया!",
+    ]
+    gTTS(text=" ".join(lines), lang="hi", slow=False).save(str(voice_path))
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Regular.ttf", 40)
+        capfont = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 32)
+    except OSError:
+        font = ImageFont.load_default()
+        capfont = ImageFont.load_default()
+
+    for i in range(200):
+        im = Image.new("RGB", (720, 1280), (190, 225, 250))
+        d = ImageDraw.Draw(im)
+        d.rectangle((0, 850, 720, 1280), fill=(245, 224, 190))
+        d.rectangle((80, 760, 640, 900), fill=(115, 75, 55))
+        d.rectangle((95, 690, 625, 805), fill=(90, 145, 205))
+        bob = int(12 * math.sin(i / 7))
+        d.ellipse((235, 380+bob, 485, 650+bob), fill=(245, 190, 145), outline=(55,45,40), width=8)
+        d.pieslice((225, 345+bob, 495, 555+bob), 180, 360, fill=(55,45,40))
+        d.ellipse((300, 485+bob, 325, 510+bob), fill=(30,30,30))
+        d.ellipse((395, 485+bob, 420, 510+bob), fill=(30,30,30))
+        d.arc((330, 515+bob, 395, 575+bob), 190 if i > 70 else 10, 350 if i > 70 else 165, fill=(120,40,40), width=6)
+        shake = int(9 * math.sin(i * 1.8)) if i > 90 else 0
+        d.ellipse((510+shake, 620, 635+shake, 745), fill=(250,90,75), outline=(55,45,40), width=7)
+        d.ellipse((535+shake, 645, 610+shake, 720), fill=(255,245,210), outline=(55,45,40), width=4)
+        d.line((572+shake,680,572+shake,655), fill=(30,30,30), width=5)
+        d.line((572+shake,680,592+shake,690), fill=(30,30,30), width=5)
+        d.text((35,55), "चिंटू और उसका अलार्म 😂", font=font, fill=(35,45,70), stroke_width=1, stroke_fill="white")
+        d.rounded_rectangle((35, 1010, 685, 1200), radius=25, fill="white", outline=(45,55,75), width=4)
+        caption = lines[0] if i < 65 else (lines[1] if i < 130 else lines[2])
+        d.multiline_text((60, 1050), caption, font=capfont, fill=(25,35,55), spacing=10)
+        im.save(frames_dir / f"frame_{i:04d}.jpg", quality=88)
+
+    run([
+        "ffmpeg", "-y", "-framerate", "10", "-i", str(frames_dir / "frame_%04d.jpg"),
+        "-i", str(voice_path), "-shortest",
+        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "24",
+        "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
+        "-movflags", "+faststart", str(output_path)
+    ])
+    return output_path
+
+
 def main():
     require_secrets()
     day = datetime.now(timezone.utc).date()
@@ -261,30 +325,25 @@ def main():
     topic = TOPICS[day.timetuple().tm_yday % len(TOPICS)]
     youtube = youtube_client()
 
-    for language, title_key, label in [
-        ("gu", "title_gu", "Gujarati"),
-        ("hi", "title_hi", "Hindi"),
-    ]:
-        print(f"Creating {label} Short...")
-        video, source = build_video(topic, language, day_key)
-        title = topic[title_key]
-        description = (
-            f"{title}\n\n"
-            "આ વિડિયો માહિતી અને મનોરંજન માટે તૈયાર કરાયો છે. "
-            "પ્રકૃતિ અને વન્યજીવનનું રક્ષણ કરો.\n"
-            "More nature and wildlife Shorts: https://www.youtube.com/@lifeinnature_92\n"
-            + "Footage: " + source["title"] + " by " + source["artist"] + " | " + source["license"] + " | " + source["page_url"] + "\n"
-            + "#Shorts #Nature #Wildlife"
-        ) if language == "gu" else (
-            f"{title}\n\n"
-            "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। "
-            "प्रकृति और वन्यजीवों की रक्षा करें।\n"
-            "More Shorts: https://www.youtube.com/@lifeinnature_92\n"
-            + "Footage: " + source["title"] + " by " + source["artist"] + " | " + source["license"] + " | " + source["page_url"] + "\n"
-            + "#Shorts #Nature #Wildlife"
-        )
-        tags = list(dict.fromkeys(topic["tags"] + ["shorts", "lifeinnature92", "india"]))
-        upload(youtube, video, title, description, tags)
+    print("Creating Hindi nature Short...")
+    nature_video, source = build_video(topic, "hi", day_key)
+    nature_title = topic["title_hi"]
+    nature_description = (
+        f"{nature_title}\\n\\n"
+        "यह वीडियो जानकारी और मनोरंजन के लिए बनाया गया है। प्रकृति और वन्यजीवों की रक्षा करें।\\n"
+        "Footage: " + source["title"] + " by " + source["artist"] + " | "
+        + source["license"] + " | " + source["page_url"] + "\\n"
+        + "#Shorts #Nature #Wildlife"
+    )
+    upload(youtube, nature_video, nature_title, nature_description,
+           list(dict.fromkeys(topic["tags"] + ["shorts", "nature", "india"])))
+
+    print("Creating Hindi cartoon comedy Short...")
+    cartoon_video = create_cartoon_video(day_key)
+    upload(youtube, cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts",
+           "चिंटू और उसके अलार्म की मजेदार कहानी 😂\\n#Shorts #Cartoon #Funny #Comedy",
+           ["shorts", "cartoon", "funny", "comedy", "hindi", "animation"])
+
 
 if __name__ == "__main__":
     main()
