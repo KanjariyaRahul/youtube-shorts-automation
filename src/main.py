@@ -243,7 +243,7 @@ def youtube_client():
     print("OAuth token refreshed. Upload destination is the authorized YouTube account.")
     return youtube
 
-def create_thumbnail(video_path: Path, title: str, day_key: str) -> Path:
+def create_thumbnail(video_path: Path, title: str, day_key: str, category: str = "NATURE") -> Path:
     """Create a 1280x720 branded thumbnail from a frame of the finished Short."""
     from PIL import Image, ImageDraw, ImageFont
 
@@ -263,7 +263,7 @@ def create_thumbnail(video_path: Path, title: str, day_key: str) -> Path:
     for y in range(390, 720):
         alpha = int(35 + 185 * ((y - 390) / 330))
         draw.line((0, y, 1280, y), fill=(0, 0, 0, alpha), width=1)
-    draw.rounded_rectangle((42, 38, 300, 112), radius=24, fill=(255, 255, 255, 225))
+    draw.rounded_rectangle((42, 38, 430, 112), radius=24, fill=(255, 255, 255, 235))
     image = Image.alpha_composite(image.convert("RGBA"), overlay)
     draw = ImageDraw.Draw(image)
     try:
@@ -277,7 +277,7 @@ def create_thumbnail(video_path: Path, title: str, day_key: str) -> Path:
         brand_font = ImageFont.load_default()
         title_font = ImageFont.load_default()
 
-    draw.text((68, 48), "FunWild", font=brand_font, fill=(20, 35, 55, 255))
+    draw.text((68, 48), f"FUNWILD  |  {category.upper()}", font=brand_font, fill=(20, 35, 55, 255))
     # Fit the title into two lines without clipping.
     words = title.replace("|", " ").split()
     lines, current = [], ""
@@ -483,7 +483,7 @@ def main():
         nature_tags = list(dict.fromkeys(
             topic["tags"] + ["funwild", "nature facts", "wild animals", "hindi facts", "youtube shorts"]
         ))
-        nature_thumbnail = create_thumbnail(nature_video, nature_title, day_key)
+        nature_thumbnail = create_thumbnail(nature_video, topic["title_hi"], day_key, "NATURE")
         upload(youtube, nature_video, nature_title, nature_description,
                nature_tags, nature_thumbnail, category_id="15")
     else:
@@ -500,7 +500,7 @@ def main():
             "funwild", "funny", "hindi comedy", "funny cartoon", "cartoon shorts",
             "comedy video", "chintu cartoon", "hindi animation", "youtube shorts"
         ]
-        funny_thumbnail = create_thumbnail(cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂", day_key)
+        funny_thumbnail = create_thumbnail(cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂", day_key, "FUNNY")
         upload(
             youtube, cartoon_video, funny_title, funny_description,
             funny_tags, funny_thumbnail, category_id="23"
