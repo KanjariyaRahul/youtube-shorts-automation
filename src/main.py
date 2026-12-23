@@ -87,66 +87,95 @@ def run(cmd):
     subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 def get_commons_video(query: str, dest: Path):
-    """Search Commons with progressively broader terms; no API key needed."""
+    """Search Wikimedia Commons broadly and download a playable video."""
     search_terms = list(dict.fromkeys([
         query,
-        "nature",
-        "wildlife",
-        "forest",
-        "animals",
-        "landscape",
+        "nature video",
+        "wildlife video",
+        "forest video",
+        "animals video",
+        "landscape video",
+        "sunrise video",
+        "birds video",
     ]))
-    headers = {"User-Agent": "LifeInNatureShortsBot/1.0 (YouTube Shorts automation)"}
+    headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (video sourcing)"}
     candidates = []
     seen_titles = set()
 
     for term in search_terms:
-        response = requests.get(
-            "https://commons.wikimedia.org/w/api.php",
-            params={
-                "action": "query", "format": "json", "generator": "search",
-                "gsrsearch": f"{term} filetype:video", "gsrnamespace": 6,
-                "gsrlimit": 50, "prop": "imageinfo",
-                "iiprop": "url|mime|extmetadata",
-            },
-            headers=headers, timeout=45,
-        )
-        response.raise_for_status()
-        pages = response.json().get("query", {}).get("pages", {})
-        for page in pages.values():
-            info = (page.get("imageinfo") or [{}])[0]
-            title = page.get("title", "Wikimedia Commons video")
-            if title in seen_titles or not info.get("url"):
+        try:
+            response = requests.get(
+                "https://commons.wikimedia.org/w/api.php",
+                params={
+                    "action": "query",
+                    "format": "json",
+                    "generator": "search",
+                    # Do not add filetype:video here: Commons search can return
+                    # zero results for that operator. Search broadly, then MIME-filter.
+                    "gsrsearch": term,
+                    "gsrnamespace": 6,
+                    "gsrlimit": 100,
+                    "gsrwhat": "text",
+                    "prop": "imageinfo",
+                    "iiprop": "url|mime|extmetadata",
+                },
+                headers=headers,
+                timeout=45,
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("error"):
+                print(f"Commons API error for '{term}': {payload['error']}")
                 continue
-            mime = info.get("mime", "").lower()
-            if not mime.startswith("video/"):
-                continue
-            seen_titles.add(title)
-            meta = info.get("extmetadata", {})
-            def plain(key):
-                return re.sub(r"<[^>]+>", "", str(meta.get(key, {}).get("value", ""))).strip()
-            candidates.append({
-                "url": info["url"], "title": title,
-                "artist": plain("Artist") or plain("Credit") or "Unknown",
-                "license": plain("LicenseShortName") or "See source page",
-                "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
-            })
-        if candidates:
-            print(f"Commons has {len(candidates)} candidate video(s) after search: {term}")
+            pages = payload.get("query", {}).get("pages", {})
+            for page in pages.values():
+                info = (page.get("imageinfo") or [{}])[0]
+                title = page.get("title", "Wikimedia Commons video")
+                mime = info.get("mime", "").lower()
+                url = info.get("url", "")
+                if title in seen_titles or not url:
+                    continue
+                if not (mime.startswith("video/") or mime in ("application/ogg",)):
+                    continue
+                seen_titles.add(title)
+                meta = info.get("extmetadata", {})
+
+                def plain(key):
+                    return re.sub(
+                        r"<[^>]+>", "",
+                        str(meta.get(key, {}).get("value", ""))
+                    ).strip()
+
+                candidates.append({
+                    "url": url,
+                    "title": title,
+                    "artist": plain("Artist") or plain("Credit") or "Unknown",
+                    "license": plain("LicenseShortName") or "See source page",
+                    "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
+                })
+            if candidates:
+                print(f"Commons found {len(candidates)} video candidate(s) using: {term}")
+        except (requests.RequestException, ValueError) as exc:
+            print(f"Commons search failed for '{term}': {exc}")
 
     if not candidates:
-        raise RuntimeError("No downloadable Commons video candidates found. Searches tried: " + ", ".join(search_terms))
+        raise RuntimeError(
+            "Wikimedia Commons returned no video files for the fallback searches. "
+            "Check the Commons API response or use another video provider."
+        )
 
     random.seed(datetime.now(timezone.utc).date().isoformat() + query)
     random.shuffle(candidates)
     errors = []
     for item in candidates:
-        # Commons' media CDN may temporarily rate-limit cloud runners (HTTP 429).
-        # Retry the same file with increasing delays before moving to another candidate.
         for attempt, wait_seconds in enumerate((0, 8, 20, 40), start=1):
             try:
-                with requests.get(item["url"].split("?")[0], stream=True, timeout=90,
-                                  headers={**headers, "Referer": "https://commons.wikimedia.org/"}) as r:
+                with requests.get(
+                    item["url"].split("?")[0],
+                    stream=True,
+                    timeout=90,
+                    headers={**headers, "Referer": "https://commons.wikimedia.org/"},
+                ) as r:
                     if r.status_code == 429:
                         retry_after = r.headers.get("Retry-After")
                         delay = int(retry_after) if retry_after and retry_after.isdigit() else wait_seconds
