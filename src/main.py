@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import asyncio
 import re
 import json
 import math
@@ -12,7 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import requests
-from gtts import gTTS
+import edge_tts
 from google.oauth2.credentials import Credentials
 from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
@@ -83,6 +84,24 @@ def require_secrets():
     if missing:
         raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
 
+def make_voice(text: str, language: str, output_path: Path):
+    # Natural neural male voices; gTTS does not provide reliable voice-gender control.
+    voices = {
+        "hi": "hi-IN-MadhurNeural",
+        "gu": "gu-IN-NiranjanNeural",
+    }
+    voice = voices.get(language)
+    if not voice:
+        raise RuntimeError(f"No configured neural voice for language: {language}")
+    async def synthesize():
+        communicate = edge_tts.Communicate(text, voice, rate="+3%", volume="+0%", pitch="+0Hz")
+        await communicate.save(str(output_path))
+    asyncio.run(synthesize())
+    if not output_path.exists() or output_path.stat().st_size < 1000:
+        raise RuntimeError("Neural voice generation returned an empty or invalid audio file.")
+    print(f"Generated male neural voice: {voice}")
+
+
 def run(cmd):
     result = subprocess.run(
         cmd,
@@ -100,11 +119,9 @@ def run(cmd):
 
 def get_commons_video(query: str, dest_dir: Path, count: int = 4):
     """Find and download several distinct openly licensed Commons video clips."""
-    search_terms = list(dict.fromkeys([
-        query, "nature wildlife video", "forest animals video",
-        "ocean underwater video", "birds flying video",
-        "mountain landscape video", "sunrise nature video",
-    ]))
+    # Search only for this topic. Broad fallback searches were mixing unrelated
+    # animals and landscapes into the same Short.
+    search_terms = list(dict.fromkeys([query, query + " video"]))
     headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (video sourcing)"}
     candidates, seen_titles = [], set()
     for term in search_terms:
@@ -141,8 +158,17 @@ def get_commons_video(query: str, dest_dir: Path, count: int = 4):
     if not candidates:
         raise RuntimeError("Wikimedia Commons returned no video files for the search terms.")
 
-    random.seed(datetime.now(timezone.utc).date().isoformat() + query)
-    random.shuffle(candidates)
+    query_words = {w.lower() for w in re.findall(r"[a-z]{3,}", query)}
+    for item in candidates:
+        title_words = {w.lower() for w in re.findall(r"[a-z]{3,}", item["title"])}
+        item["relevance"] = len(query_words & title_words)
+    candidates = [item for item in candidates if item["relevance"] > 0]
+    candidates.sort(key=lambda item: item["relevance"], reverse=True)
+    if not candidates:
+        raise RuntimeError(
+            f"No relevant Commons videos matched topic '{query}'. "
+            "Refusing to fill the Short with unrelated footage."
+        )
     dest_dir.mkdir(parents=True, exist_ok=True)
     downloaded, errors = [], []
     for item in candidates:
@@ -194,7 +220,7 @@ def build_video(topic, language, day_key):
     srt_path = WORK / f"{language}_{day_key}.srt"
     output_path = OUTPUT / f"{day_key}_{language}_short.mp4"
 
-    gTTS(text=" ".join(lines), lang=language, slow=False).save(str(voice_path))
+    make_voice(" ".join(lines), language, voice_path)
     probe = subprocess.check_output([
         "ffprobe", "-v", "error", "-show_entries", "format=duration",
         "-of", "default=noprint_wrappers=1:nokey=1", str(voice_path)
@@ -213,7 +239,8 @@ def build_video(topic, language, day_key):
         filters.append(
             f"[{index}:v]trim=duration={segment_duration:.3f},setpts=PTS-STARTPTS,"
             "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,setsar=1,fps=30,format=yuv420p"
+            "crop=1080:1920,setsar=1,eq=contrast=1.08:saturation=1.12,"
+            "unsharp=5:5:0.5:3:3:0.0,fps=30,format=yuv420p"
             f"[v{index}]"
         )
         labels.append(f"[v{index}]")
@@ -367,7 +394,7 @@ def create_cartoon_video(day_key):
         "माँ बोली, पहले आज तो बिस्तर से उठ जा!",
         "चिंटू बोला, अलार्म तो बजा था… मैंने उसे भी सुला दिया!",
     ]
-    gTTS(text=" ".join(lines), lang="hi", slow=False).save(str(voice_path))
+    make_voice(" ".join(lines), "hi", voice_path)
     try:
         title_font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 42)
         capfont = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 34)
