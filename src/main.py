@@ -448,18 +448,33 @@ def main():
             )
         print(f"Manual run selected: {slot_type}")
     else:
-        slot_type = {
-            8: "funny",
-            10: "nature",
-            13: "funny",
-            15: "nature",
-            17: "funny",
-            19: "nature",
-        }.get(now_ist.hour)
+        # GitHub scheduled runs can start late. Use the cron expression that
+        # triggered this run instead of relying on the runner's actual clock.
+        schedule_cron = os.getenv("SCHEDULE_CRON", "").strip()
+        schedule_slots = {
+            "30 2 * * *": "funny",   # 08:00 IST
+            "30 4 * * *": "nature",  # 10:00 IST
+            "30 7 * * *": "funny",   # 13:00 IST
+            "30 9 * * *": "nature",  # 15:00 IST
+            "30 11 * * *": "funny", # 17:00 IST
+            "30 13 * * *": "nature",# 19:00 IST
+        }
+        slot_type = schedule_slots.get(schedule_cron)
+        if slot_type is None:
+            # Fallback for manually replayed/older scheduled events.
+            slot_type = {
+                8: "funny",
+                10: "nature",
+                13: "funny",
+                15: "nature",
+                17: "funny",
+                19: "nature",
+            }.get(now_ist.hour)
         if slot_type is None:
             raise RuntimeError(
-                f"No scheduled publishing slot configured for {now_ist:%H:%M} IST."
+                f"Unknown scheduled trigger '{schedule_cron}' at {now_ist:%H:%M} IST."
             )
+        print(f"Scheduled cron '{schedule_cron}' selected content type: {slot_type}")
     is_nature_slot = slot_type == "nature"
     day_key = now_ist.strftime("%Y%m%d_%H%M")
     youtube = youtube_client()
