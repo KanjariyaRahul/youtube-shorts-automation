@@ -61,4 +61,5 @@ jobs:
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           YOUTUBE_CHANNEL_ID: UCXg85Tkaa2FpTIKQcxDm2Cw
           MANUAL_CONTENT_TYPE: ${{ inputs.content_type }}
+          SCHEDULE_CRON: ${{ github.event.schedule }}
         run: python src/main.py
