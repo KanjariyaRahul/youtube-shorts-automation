@@ -84,7 +84,19 @@ def require_secrets():
         raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
 
 def run(cmd):
-    subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    result = subprocess.run(
+        cmd,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if result.returncode != 0:
+        print("COMMAND FAILED:", " ".join(str(part) for part in cmd))
+        print("COMMAND STDERR (last 12000 characters):")
+        print(result.stderr[-12000:])
+        print("COMMAND STDOUT (last 3000 characters):")
+        print(result.stdout[-3000:])
+        raise RuntimeError(f"Command failed with exit code {result.returncode}")
 
 def get_commons_video(query: str, dest_dir: Path, count: int = 4):
     """Find and download several distinct openly licensed Commons video clips."""
@@ -214,13 +226,12 @@ def build_video(topic, language, day_key):
     )
     command = ["ffmpeg", "-y", *inputs, "-i", str(voice_path),
                "-filter_complex", ";".join(filters),
-               "-map", "[vout]", "-map", f"{len(sources)}:a:0?",
+               "-map", "[vout]", "-map", f"{len(sources)}:a:0",
                "-t", f"{target_duration:.2f}",
                "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
                "-c:a", "aac", "-b:a", "128k", "-shortest",
                "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output_path)]
-    # The narration is the only audio track; map it explicitly.
-    command[command.index("-map", command.index("-filter_complex") + 1) + 1] = f"{len(sources)}:a:0"
+    # Map the narration track exactly once; video clips are silent sources.
     run(command)
     return output_path, sources
 
