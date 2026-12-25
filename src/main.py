@@ -230,26 +230,32 @@ def build_video(topic, language, day_key):
     sources = get_commons_video(topic["query"], clips_dir, count=4)
     create_srt(lines, target_duration, srt_path)
 
-    # Build a fast-paced montage: several different moving shots, each cropped
-    # to vertical 9:16, with captions burned into the picture.
+    # Build a vertical, social-first edit: slow cinematic push-ins, stronger
+    # color/clarity, short fades between shots, and large bold caption cards.
+    # This is automated FFmpeg motion design, not a claim of full CapCut/3D AI editing.
     segment_duration = target_duration / len(sources)
     inputs, filters, labels = [], [], []
     for index, source in enumerate(sources):
         inputs.extend(["-stream_loop", "-1", "-i", str(source["local_path"])])
         filters.append(
             f"[{index}:v]trim=duration={segment_duration:.3f},setpts=PTS-STARTPTS,"
-            "scale=1080:1920:force_original_aspect_ratio=increase,"
-            "crop=1080:1920,setsar=1,eq=contrast=1.08:saturation=1.12,"
-            "unsharp=5:5:0.5:3:3:0.0,fps=30,format=yuv420p"
+            "scale=1188:2112:force_original_aspect_ratio=increase,"
+            "crop=1188:2112,setsar=1,"
+            "zoompan=z='min(zoom+0.0009,1.10)':d=1:s=1080x1920:fps=30,"
+            "eq=contrast=1.10:saturation=1.18:brightness=0.01,"
+            "unsharp=7:7:0.7:5:5:0.0,"
+            "fade=t=in:st=0:d=0.25,"
+            f"fade=t=out:st={max(0, segment_duration - 0.25):.3f}:d=0.25,"
+            "fps=30,format=yuv420p"
             f"[v{index}]"
         )
         labels.append(f"[v{index}]")
     filters.append(
         "".join(labels) + f"concat=n={len(sources)}:v=1:a=0,"
         f"subtitles='{srt_path.as_posix()}':force_style="
-        "'FontName=Noto Sans,FontSize=18,PrimaryColour=&H00FFFFFF,"
-        "OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=1,"
-        "Alignment=2,MarginV=150'[vout]"
+        "'FontName=Noto Sans,FontSize=42,Bold=1,PrimaryColour=&H00FFFFFF,"
+        "OutlineColour=&H00101010,BorderStyle=3,BackColour=&H99000000,"
+        "Outline=3,Shadow=2,Alignment=2,MarginV=260,Spacing=1'[vout]"
     )
     command = ["ffmpeg", "-y", *inputs, "-i", str(voice_path),
                "-filter_complex", ";".join(filters),
