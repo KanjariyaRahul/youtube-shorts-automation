@@ -4,8 +4,6 @@ import os
 import asyncio
 import re
 import json
-import math
-import random
 import subprocess
 import time
 import xml.etree.ElementTree as ET
@@ -31,30 +29,6 @@ CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 REFRESH_TOKEN = os.getenv("GOOGLE_REFRESH_TOKEN", "").strip()
 CHANNEL_ID = os.getenv("YOUTUBE_CHANNEL_ID", "UCXg85Tkaa2FpTIKQcxDm2Cw").strip()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
-
-# Rotating bank: each of the three daily funny slots gets a different story.
-FUNNY_STORIES = [
-    {"title": "चिंटू ने अलार्म को भी सुला दिया 😂", "lines": ["चिंटू ने कहा, कल से मैं सुबह पाँच बजे उठूँगा!", "माँ बोली, पहले आज तो बिस्तर से उठ जा!", "चिंटू बोला, अलार्म तो बजा था… मैंने उसे भी सुला दिया!"]},
-    {"title": "पप्पू का ऑनलाइन इंटरव्यू 😂", "lines": ["इंटरव्यूअर ने पूछा, आपकी सबसे बड़ी ताकत क्या है?", "पप्पू बोला, मैं दबाव में भी शांत रहता हूँ!", "तभी माँ चिल्लाई, वाई-फाई का बिल भर दे!"]},
-    {"title": "चिंटू और होमवर्क का बहाना 😂", "lines": ["टीचर ने पूछा, होमवर्क कहाँ है?", "चिंटू बोला, मैम, मेरी कॉपी घर पर आराम कर रही है!", "टीचर बोली, और तुम? चिंटू बोला, मैं उसके बिना स्कूल आ गया!"]},
-    {"title": "पप्पू की सुबह वाली कसरत 😂", "lines": ["पप्पू बोला, आज से रोज दौड़ने जाऊँगा!", "दोस्त ने पूछा, कितनी दूर?", "पप्पू बोला, पहले जूते तक तो पहुँच जाऊँ!"]},
-    {"title": "चिंटू का फोन वाला जुगाड़ 😂", "lines": ["माँ ने कहा, फोन रखकर पढ़ाई करो!", "चिंटू बोला, माँ मैं फोन से ही पढ़ रहा हूँ!", "माँ ने पूछा, क्या पढ़ रहे हो? बोला, बैटरी कितनी बची है!"]},
-    {"title": "पप्पू और पाँच मिनट 😂", "lines": ["माँ बोली, पप्पू उठ जा, दोपहर हो गई!", "पप्पू बोला, बस पाँच मिनट और!", "माँ बोली, कल भी यही कहा था! पप्पू बोला, मैं consistency रखता हूँ!"]},
-    {"title": "पप्पू की चाय वाली सलाह 😂", "lines": ["दोस्त बोला, तनाव कैसे कम करते हो?", "पप्पू बोला, चाय पीकर!", "दोस्त बोला, असर होता है? पप्पू बोला, फिर दूसरी चाय पीता हूँ!"]},
-    {"title": "चिंटू का गणित 😂", "lines": ["टीचर ने पूछा, दो और दो कितने?", "चिंटू बोला, चार!", "टीचर खुश हुईं। चिंटू बोला, लेकिन छुट्टी में पाँच चाहिए!"]},
-    {"title": "पप्पू का फिटनेस प्लान 😂", "lines": ["पप्पू ने जिम की फीस भर दी!", "दोस्त बोला, अब रोज जाओगे?", "पप्पू बोला, नहीं, अब जिम वाले मेरे पैसों से फिट होंगे!"]},
-    {"title": "चिंटू की तेज इंटरनेट स्पीड 😂", "lines": ["चिंटू बोला, मेरा इंटरनेट बहुत तेज है!", "दोस्त ने पूछा, कितना तेज?", "चिंटू बोला, वीडियो खुलने से पहले ही डेटा खत्म!"]},
-    {"title": "पप्पू का मोबाइल पासवर्ड 😂", "lines": ["दोस्त ने पूछा, फोन का पासवर्ड क्या है?", "पप्पू बोला, बहुत सीक्रेट है!", "दोस्त ने स्क्रीन देखी: 123456. पप्पू बोला, किसी को बताना मत!"]},
-    {"title": "चिंटू की सफाई 😂", "lines": ["माँ बोली, कमरा साफ क्यों नहीं किया?", "चिंटू बोला, मैं चीजें वहीं रखता हूँ जहाँ मिलें!", "माँ बोली, कुछ मिल तो नहीं रहा! चिंटू बोला, इसलिए तो सब सुरक्षित है!"]},
-    {"title": "पप्पू की अंग्रेज़ी 😂", "lines": ["टीचर ने पूछा, इंग्लिश में पानी क्या है?", "पप्पू बोला, वाटर!", "टीचर ने पूछा, और गरम पानी? पप्पू बोला, हॉट वाटर!"]},
-    {"title": "चिंटू की ऑनलाइन क्लास 😂", "lines": ["टीचर बोलीं, कैमरा ऑन करो!", "चिंटू बोला, मैम नेटवर्क कमजोर है!", "टीचर बोलीं, आवाज़ तो साफ है! चिंटू बोला, कैमरे का नेटवर्क अलग है!"]},
-    {"title": "पप्पू की लंबी छुट्टी 😂", "lines": ["पप्पू ने बॉस से छुट्टी माँगी!", "बॉस बोला, वजह बताओ!", "पप्पू बोला, काम से इतना प्यार है कि दूर रहकर याद करना चाहता हूँ!"]},
-    {"title": "चिंटू का जादुई बैग 😂", "lines": ["टीचर ने पूछा, बैग इतना भारी क्यों है?", "चिंटू बोला, इसमें किताबें हैं!", "टीचर ने खोला तो सिर्फ टिफिन था। चिंटू बोला, ज्ञान पेट से आता है!"]},
-    {"title": "पप्पू की यादगार खरीदारी 😂", "lines": ["पप्पू दुकान पर गया और छाता खरीदा!", "बारिश में छाता खो गया!", "दोस्त बोला, अब क्या करोगे? पप्पू बोला, बारिश बंद होने का इंतज़ार!"]},
-    {"title": "चिंटू का परीक्षा टॉपर प्लान 😂", "lines": ["चिंटू बोला, इस बार टॉप करूँगा!", "दोस्त बोला, पढ़ाई शुरू की?", "चिंटू बोला, पहले टॉपर की फोटो देखकर motivation ले रहा हूँ!"]},
-    {"title": "पप्पू का नया बिज़नेस 😂", "lines": ["पप्पू बोला, मैंने नया बिज़नेस शुरू किया!", "दोस्त ने पूछा, क्या बेचते हो?", "पप्पू बोला, सपने! अभी तक एक भी ग्राहक नहीं मिला!"]},
-    {"title": "चिंटू का बहादुरी टेस्ट 😂", "lines": ["दोस्त बोला, तुम डरते किससे हो?", "चिंटू बोला, किसी से नहीं!", "तभी माँ बोली, कमरे की सफाई करो! चिंटू बोला, भूत से डरता हूँ!"]},
-]
 
 def require_secrets():
     missing = [name for name, value in {
@@ -465,91 +439,6 @@ def upload(youtube, file_path, title, description, tags, thumbnail_path, categor
     print(f"PUBLIC VIDEO: https://www.youtube.com/watch?v={video_id}")
     return video_id
 
-def create_cartoon_video(day_key, story):
-    """Create a three-scene animated Hindi comedy Short from a rotating script."""
-    from PIL import Image, ImageDraw, ImageFont
-
-    frames_dir = WORK / "cartoon_frames"
-    frames_dir.mkdir(exist_ok=True)
-    voice_path = WORK / f"cartoon_{day_key}.mp3"
-    output_path = OUTPUT / f"{day_key}_cartoon_short.mp4"
-    lines = story["lines"]
-    make_voice(" ".join(lines), "hi", voice_path)
-    try:
-        title_font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 42)
-        capfont = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 34)
-    except OSError:
-        title_font = ImageFont.load_default()
-        capfont = ImageFont.load_default()
-
-    # Three visually distinct scenes, with character movement and changing framing.
-    for i in range(240):
-        scene = min(2, i // 80)
-        bob = int(13 * math.sin(i / 5))
-        im = Image.new("RGB", (720, 1280), [(135, 190, 245), (255, 210, 150), (135, 205, 170)][scene])
-        d = ImageDraw.Draw(im)
-        if scene == 0:  # Bedroom wide shot
-            d.rectangle((0, 820, 720, 1280), fill=(238, 220, 190))
-            d.rectangle((70, 720, 650, 950), fill=(120, 75, 55))
-            d.rounded_rectangle((95, 670, 625, 835), radius=35, fill=(75, 135, 205))
-            d.rectangle((125, 625, 300, 720), fill=(245, 240, 220))
-            alarm_x, alarm_y = 515 + int(8 * math.sin(i / 2)), 600
-        elif scene == 1:  # Mother enters from the side
-            d.rectangle((0, 900, 720, 1280), fill=(235, 205, 170))
-            d.rectangle((55, 210, 665, 900), fill=(250, 235, 210))
-            d.rectangle((95, 760, 625, 900), fill=(105, 70, 55))
-            alarm_x, alarm_y = 530, 650
-            d.ellipse((45, 430, 205, 590), fill=(110, 65, 45), outline=(40, 35, 30), width=6)
-            d.ellipse((75, 475, 95, 495), fill=(25, 25, 25))
-            d.ellipse((145, 475, 165, 495), fill=(25, 25, 25))
-            d.arc((95, 500, 150, 550), 10, 165, fill=(100, 35, 35), width=5)
-        else:  # Close-up punchline with alarm
-            d.rectangle((0, 880, 720, 1280), fill=(90, 155, 120))
-            d.ellipse((80, 220, 640, 790), fill=(245, 190, 145), outline=(55, 45, 40), width=9)
-            d.pieslice((75, 175, 645, 620), 180, 360, fill=(45, 35, 30))
-            d.ellipse((220, 430, 260, 470), fill=(25, 25, 25))
-            d.ellipse((440, 430, 480, 470), fill=(25, 25, 25))
-            d.arc((285, 480, 435, 610), 190, 350, fill=(120, 40, 40), width=9)
-            alarm_x, alarm_y = 500, 690
-
-        # Chintu's animated face remains the main subject in scenes 1 and 2.
-        if scene < 2:
-            face_x = 250 + (int(20 * math.sin(i / 8)) if scene == 1 else 0)
-            d.ellipse((face_x, 330 + bob, face_x + 230, 590 + bob),
-                      fill=(245, 190, 145), outline=(55, 45, 40), width=8)
-            d.pieslice((face_x - 8, 295 + bob, face_x + 238, 520 + bob), 180, 360, fill=(50, 38, 32))
-            d.ellipse((face_x + 62, 425 + bob, face_x + 85, 450 + bob), fill=(25, 25, 25))
-            d.ellipse((face_x + 150, 425 + bob, face_x + 173, 450 + bob), fill=(25, 25, 25))
-            d.arc((face_x + 88, 455 + bob, face_x + 150, 510 + bob), 10, 165, fill=(120, 40, 40), width=6)
-
-        # Alarm clock shakes more strongly during the punchline.
-        shake = int((12 if scene == 2 else 5) * math.sin(i * 1.8))
-        d.ellipse((alarm_x + shake, alarm_y, alarm_x + 125 + shake, alarm_y + 125),
-                  fill=(245, 75, 65), outline=(45, 35, 35), width=7)
-        d.ellipse((alarm_x + 22 + shake, alarm_y + 22, alarm_x + 103 + shake, alarm_y + 103),
-                  fill=(255, 245, 215), outline=(45, 35, 35), width=4)
-        d.line((alarm_x + 62 + shake, alarm_y + 62, alarm_x + 62 + shake, alarm_y + 38),
-               fill=(25, 25, 25), width=5)
-        d.line((alarm_x + 62 + shake, alarm_y + 62, alarm_x + 83 + shake, alarm_y + 73),
-               fill=(25, 25, 25), width=5)
-
-        d.rounded_rectangle((28, 35, 690, 125), radius=22, fill=(255, 255, 255))
-        d.text((48, 55), "FUNWILD 😂", font=title_font, fill=(30, 45, 70))
-        caption = lines[scene]
-        d.rounded_rectangle((28, 1010, 692, 1215), radius=26, fill=(15, 20, 35), outline=(255, 255, 255), width=3)
-        d.multiline_text((52, 1050), caption, font=capfont, fill=(255, 255, 255), spacing=12)
-        im.save(frames_dir / f"frame_{i:04d}.jpg", quality=90)
-
-    run([
-        "ffmpeg", "-y", "-framerate", "12", "-i", str(frames_dir / "frame_%04d.jpg"),
-        "-i", str(voice_path), "-shortest",
-        "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "22",
-        "-c:a", "aac", "-b:a", "128k", "-pix_fmt", "yuv420p",
-        "-movflags", "+faststart", str(output_path)
-    ])
-    return output_path
-
 def main():
     # Restored from Actions cache: this exact slot already completed an upload.
     state_file = ROOT / ".run-state" / "completed.json"
@@ -621,33 +510,7 @@ def main():
         state_file.parent.mkdir(parents=True, exist_ok=True)
         state_file.write_text(json.dumps({"video_id": video_id, "title": nature_title}, ensure_ascii=False), encoding="utf-8")
     else:
-        # Deterministically rotate different stories across the three daily slots.
-        funny_slots = {"30 2 * * *": 0, "30 7 * * *": 1, "30 11 * * *": 2}
-        if os.getenv("GITHUB_EVENT_NAME") == "schedule":
-            story_number = (now_ist.date().toordinal() * 3 + funny_slots.get(schedule_cron, 0)) % len(FUNNY_STORIES)
-        else:
-            story_number = int(os.getenv("GITHUB_RUN_ID", "0") or 0) % len(FUNNY_STORIES)
-        story = FUNNY_STORIES[story_number]
-        print(f"Creating funny Short with story {story_number + 1}/{len(FUNNY_STORIES)}: {story['title']}")
-        cartoon_video = create_cartoon_video(day_key, story)
-        funny_title = story["title"] + " | Funny Cartoon #Shorts"
-        funny_description = (
-            story["title"] + " 😂\n\n"
-            "देखिए FunWild का नया मजेदार Hindi cartoon Short!\\n\\n"
-            "ऐसे ही Funny Cartoon और मजेदार Shorts के लिए FunWild को Subscribe करें।\\n\\n"
-            "#FunWild #Shorts #Funny #Cartoon #Comedy"
-        )
-        funny_tags = [
-            "funwild", "funny", "hindi comedy", "funny cartoon", "cartoon shorts",
-            "comedy video", "chintu cartoon", "hindi animation", "youtube shorts"
-        ]
-        funny_thumbnail = create_thumbnail(cartoon_video, story["title"], day_key, "FUNNY")
-        video_id = upload(
-            youtube, cartoon_video, funny_title, funny_description,
-            funny_tags, funny_thumbnail, category_id="23"
-        )
-        state_file.parent.mkdir(parents=True, exist_ok=True)
-        state_file.write_text(json.dumps({"video_id": video_id, "title": funny_title}, ensure_ascii=False), encoding="utf-8")
+        raise RuntimeError("Funny content is disabled. This automation only creates Nature Shorts.")
 
 
 if __name__ == "__main__":
