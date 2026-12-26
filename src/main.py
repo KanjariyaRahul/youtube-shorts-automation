@@ -75,6 +75,19 @@ TOPICS = [
     },
 ]
 
+# Rotating bank: each of the three daily funny slots gets a different story.
+FUNNY_STORIES = [
+    {"title": "चिंटू ने अलार्म को भी सुला दिया 😂", "lines": ["चिंटू ने कहा, कल से मैं सुबह पाँच बजे उठूँगा!", "माँ बोली, पहले आज तो बिस्तर से उठ जा!", "चिंटू बोला, अलार्म तो बजा था… मैंने उसे भी सुला दिया!"]},
+    {"title": "गोलू की डाइट का पहला दिन 😂", "lines": ["गोलू ने कहा, आज से सिर्फ हेल्दी खाना खाऊँगा!", "दोस्त बोला, तो हाथ में समोसा क्यों है?", "गोलू बोला, ये मेरी पुरानी जिंदगी को आखिरी अलविदा है!"]},
+    {"title": "पप्पू का ऑनलाइन इंटरव्यू 😂", "lines": ["इंटरव्यूअर ने पूछा, आपकी सबसे बड़ी ताकत क्या है?", "पप्पू बोला, मैं दबाव में भी शांत रहता हूँ!", "तभी माँ चिल्लाई, वाई-फाई का बिल भर दे!"]},
+    {"title": "चिंटू और होमवर्क का बहाना 😂", "lines": ["टीचर ने पूछा, होमवर्क कहाँ है?", "चिंटू बोला, मैम, मेरी कॉपी घर पर आराम कर रही है!", "टीचर बोली, और तुम? चिंटू बोला, मैं उसके बिना स्कूल आ गया!"]},
+    {"title": "गोलू का स्मार्ट जवाब 😂", "lines": ["पापा ने पूछा, मोबाइल इतना क्यों देखते हो?", "गोलू बोला, मैं ज्ञान बढ़ा रहा हूँ!", "पापा बोले, तो स्क्रीन बंद करके बताओ क्या सीखा?"]},
+    {"title": "पप्पू की सुबह वाली कसरत 😂", "lines": ["पप्पू बोला, आज से रोज दौड़ने जाऊँगा!", "दोस्त ने पूछा, कितनी दूर?", "पप्पू बोला, पहले जूते तक तो पहुँच जाऊँ!"]},
+    {"title": "चिंटू का फोन वाला जुगाड़ 😂", "lines": ["माँ ने कहा, फोन रखकर पढ़ाई करो!", "चिंटू बोला, माँ मैं फोन से ही पढ़ रहा हूँ!", "माँ ने पूछा, क्या पढ़ रहे हो? बोला, बैटरी कितनी बची है!"]},
+    {"title": "गोलू की याददाश्त 😂", "lines": ["दोस्त ने पूछा, तुम्हारी याददाश्त कैसी है?", "गोलू बोला, बहुत शानदार!", "दोस्त बोला, कैसे? गोलू बोला, ये तो मैं भूल ही गया!"]},
+    {"title": "पप्पू और पाँच मिनट 😂", "lines": ["माँ बोली, पप्पू उठ जा, दोपहर हो गई!", "पप्पू बोला, बस पाँच मिनट और!", "माँ बोली, कल भी यही कहा था! पप्पू बोला, मैं consistency रखता हूँ!"]},
+]
+
 def require_secrets():
     missing = [name for name, value in {
         "GOOGLE_CLIENT_ID": CLIENT_ID,
@@ -387,19 +400,15 @@ def upload(youtube, file_path, title, description, tags, thumbnail_path, categor
     print(f"PUBLIC VIDEO: https://www.youtube.com/watch?v={video_id}")
     return video_id
 
-def create_cartoon_video(day_key):
-    """Create a three-scene animated Hindi comedy Short with moving characters."""
+def create_cartoon_video(day_key, story):
+    """Create a three-scene animated Hindi comedy Short from a rotating script."""
     from PIL import Image, ImageDraw, ImageFont
 
     frames_dir = WORK / "cartoon_frames"
     frames_dir.mkdir(exist_ok=True)
     voice_path = WORK / f"cartoon_{day_key}.mp3"
     output_path = OUTPUT / f"{day_key}_cartoon_short.mp4"
-    lines = [
-        "चिंटू ने कहा, कल से मैं सुबह पाँच बजे उठूँगा!",
-        "माँ बोली, पहले आज तो बिस्तर से उठ जा!",
-        "चिंटू बोला, अलार्म तो बजा था… मैंने उसे भी सुला दिया!",
-    ]
+    lines = story["lines"]
     make_voice(" ".join(lines), "hi", voice_path)
     try:
         title_font = ImageFont.truetype("/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf", 42)
@@ -477,12 +486,18 @@ def create_cartoon_video(day_key):
     return output_path
 
 def main():
+    # Restored from Actions cache: this exact slot already completed an upload.
+    state_file = ROOT / ".run-state" / "completed.json"
+    if state_file.exists():
+        print("This workflow slot was already uploaded successfully. Skipping duplicate.")
+        return
     require_secrets()
     now_utc = datetime.now(timezone.utc)
     now_ist = now_utc + timedelta(hours=5, minutes=30)
     # Daily IST schedule: 08:00 funny, 10:00 nature, 13:00 funny,
     # 15:00 nature, 17:00 funny, 19:00 nature.
     manual_content_type = os.getenv("MANUAL_CONTENT_TYPE", "").strip().lower()
+    schedule_cron = os.getenv("SCHEDULE_CRON", "").strip()
     if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" or manual_content_type in ("funny", "nature"):
         slot_type = manual_content_type
         if slot_type not in ("funny", "nature"):
@@ -494,7 +509,6 @@ def main():
     else:
         # GitHub scheduled runs can start late. Use the cron expression that
         # triggered this run instead of relying on the runner's actual clock.
-        schedule_cron = os.getenv("SCHEDULE_CRON", "").strip()
         schedule_slots = {
             "30 2 * * *": "funny",   # 08:00 IST
             "30 4 * * *": "nature",  # 10:00 IST
@@ -543,27 +557,38 @@ def main():
             topic["tags"] + ["funwild", "nature facts", "wild animals", "hindi facts", "youtube shorts"]
         ))
         nature_thumbnail = create_thumbnail(nature_video, topic["title_hi"], day_key, "NATURE")
-        upload(youtube, nature_video, nature_title, nature_description,
-               nature_tags, nature_thumbnail, category_id="15")
+        video_id = upload(youtube, nature_video, nature_title, nature_description,
+                          nature_tags, nature_thumbnail, category_id="15")
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({"video_id": video_id, "title": nature_title}, ensure_ascii=False), encoding="utf-8")
     else:
-        print("Creating the daily Hindi funny cartoon Short...")
-        cartoon_video = create_cartoon_video(day_key)
-        funny_title = "चिंटू ने अलार्म को भी सुला दिया 😂 | Funny Cartoon #Shorts"
+        # Deterministically rotate different stories across the three daily slots.
+        funny_slots = {"30 2 * * *": 0, "30 7 * * *": 1, "30 11 * * *": 2}
+        if os.getenv("GITHUB_EVENT_NAME") == "schedule":
+            story_number = (now_ist.date().toordinal() * 3 + funny_slots.get(schedule_cron, 0)) % len(FUNNY_STORIES)
+        else:
+            story_number = int(os.getenv("GITHUB_RUN_ID", "0") or 0) % len(FUNNY_STORIES)
+        story = FUNNY_STORIES[story_number]
+        print(f"Creating funny Short with story {story_number + 1}/{len(FUNNY_STORIES)}: {story['title']}")
+        cartoon_video = create_cartoon_video(day_key, story)
+        funny_title = story["title"] + " | Funny Cartoon #Shorts"
         funny_description = (
-            "चिंटू सुबह जल्दी उठना चाहता था, लेकिन अलार्म के साथ क्या हुआ? 😂 "
-            "देखिए यह मजेदार Hindi cartoon Short!\n\n"
-            "ऐसे ही Funny Cartoon और मजेदार Shorts के लिए FunWild को Subscribe करें।\n\n"
+            story["title"] + " 😂\\n\\n"
+            "देखिए FunWild का नया मजेदार Hindi cartoon Short!\\n\\n"
+            "ऐसे ही Funny Cartoon और मजेदार Shorts के लिए FunWild को Subscribe करें।\\n\\n"
             "#FunWild #Shorts #Funny #Cartoon #Comedy"
         )
         funny_tags = [
             "funwild", "funny", "hindi comedy", "funny cartoon", "cartoon shorts",
             "comedy video", "chintu cartoon", "hindi animation", "youtube shorts"
         ]
-        funny_thumbnail = create_thumbnail(cartoon_video, "चिंटू ने अलार्म को भी सुला दिया 😂", day_key, "FUNNY")
-        upload(
+        funny_thumbnail = create_thumbnail(cartoon_video, story["title"], day_key, "FUNNY")
+        video_id = upload(
             youtube, cartoon_video, funny_title, funny_description,
             funny_tags, funny_thumbnail, category_id="23"
         )
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({"video_id": video_id, "title": funny_title}, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
