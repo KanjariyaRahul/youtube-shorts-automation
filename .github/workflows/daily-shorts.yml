@@ -54,6 +54,27 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
+      - name: Create slot cache key
+        id: slot
+        shell: bash
+        env:
+          SCHEDULE_CRON: ${{ github.event.schedule }}
+        run: |
+          mkdir -p .run-state
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            SLOT_HASH=$(printf '%s' "$SCHEDULE_CRON" | sha256sum | cut -c1-12)
+            RUN_DATE=$(TZ=Asia/Kolkata date +%F)
+            echo "key=funwild-$RUN_DATE-$SLOT_HASH" >> "$GITHUB_OUTPUT"
+          else
+            echo "key=funwild-manual-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore completed-slot guard
+        uses: actions/cache@v4
+        with:
+          path: .run-state
+          key: ${{ steps.slot.outputs.key }}
+
       - name: Generate and upload the scheduled Short
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
@@ -62,4 +83,5 @@ jobs:
           YOUTUBE_CHANNEL_ID: UCXg85Tkaa2FpTIKQcxDm2Cw
           MANUAL_CONTENT_TYPE: ${{ inputs.content_type }}
           SCHEDULE_CRON: ${{ github.event.schedule }}
+          RUN_SLOT_KEY: ${{ steps.slot.outputs.key }}
         run: python src/main.py
