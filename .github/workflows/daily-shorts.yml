@@ -1,4 +1,4 @@
-name: Daily Nature and Funny Shorts
+name: Daily Trending Nature Shorts
 
 on:
   workflow_dispatch:
@@ -73,6 +73,7 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YOUTUBE_CHANNEL_ID: UCXg85Tkaa2FpTIKQcxDm2Cw
           MANUAL_CONTENT_TYPE: ${{ inputs.content_type }}
           SCHEDULE_CRON: ${{ github.event.schedule }}
