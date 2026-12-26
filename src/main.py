@@ -505,38 +505,26 @@ def main():
     require_secrets()
     now_utc = datetime.now(timezone.utc)
     now_ist = now_utc + timedelta(hours=5, minutes=30)
-    # Daily IST schedule: 08:00 funny, 10:00 nature, 13:00 funny,
-    # 15:00 nature, 17:00 funny, 19:00 nature.
+    # Nature-only daily IST schedule: 10:00, 15:00, 19:00.
     manual_content_type = os.getenv("MANUAL_CONTENT_TYPE", "").strip().lower()
     schedule_cron = os.getenv("SCHEDULE_CRON", "").strip()
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" or manual_content_type in ("funny", "nature"):
-        slot_type = manual_content_type
-        if slot_type not in ("funny", "nature"):
-            raise RuntimeError(
-                "For a manual run, choose content_type as 'funny' or 'nature' "
-                "in the GitHub Actions Run workflow form."
-            )
-        print(f"Manual run selected: {slot_type}")
+    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" or manual_content_type:
+        slot_type = "nature"
+        print("Manual run selected: nature (Funny uploads are disabled).")
     else:
         # GitHub scheduled runs can start late. Use the cron expression that
         # triggered this run instead of relying on the runner's actual clock.
         schedule_slots = {
-            "30 2 * * *": "funny",   # 08:00 IST
             "30 4 * * *": "nature",  # 10:00 IST
-            "30 7 * * *": "funny",   # 13:00 IST
             "30 9 * * *": "nature",  # 15:00 IST
-            "30 11 * * *": "funny", # 17:00 IST
-            "30 13 * * *": "nature",# 19:00 IST
+            "30 13 * * *": "nature", # 19:00 IST
         }
         slot_type = schedule_slots.get(schedule_cron)
         if slot_type is None:
             # Fallback for manually replayed/older scheduled events.
             slot_type = {
-                8: "funny",
                 10: "nature",
-                13: "funny",
                 15: "nature",
-                17: "funny",
                 19: "nature",
             }.get(now_ist.hour)
         if slot_type is None:
