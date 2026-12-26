@@ -573,7 +573,7 @@ def main():
         cartoon_video = create_cartoon_video(day_key, story)
         funny_title = story["title"] + " | Funny Cartoon #Shorts"
         funny_description = (
-            story["title"] + " 😂\\n\\n"
+            story["title"] + " 😂\n\n"
             "देखिए FunWild का नया मजेदार Hindi cartoon Short!\\n\\n"
             "ऐसे ही Funny Cartoon और मजेदार Shorts के लिए FunWild को Subscribe करें।\\n\\n"
             "#FunWild #Shorts #Funny #Cartoon #Comedy"
