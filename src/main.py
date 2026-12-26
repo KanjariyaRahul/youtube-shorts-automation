@@ -8,6 +8,7 @@ import math
 import random
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -29,51 +30,7 @@ CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "").strip()
 CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "").strip()
 REFRESH_TOKEN = os.getenv("GOOGLE_REFRESH_TOKEN", "").strip()
 CHANNEL_ID = os.getenv("YOUTUBE_CHANNEL_ID", "UCXg85Tkaa2FpTIKQcxDm2Cw").strip()
-
-# Evergreen, low-risk nature and animal facts. Each topic has original narration
-# in both languages; the date rotates through the list so daily runs differ.
-TOPICS = [
-    {
-        "query": "beautiful forest wildlife nature",
-        "gu": ["જંગલ પૃથ્વીનું કુદરતી સંતુલન જાળવવામાં મોટી ભૂમિકા ભજવે છે.", "વૃક્ષો કાર્બન ડાયોક્સાઇડ શોષે છે અને ઓક્સિજન છોડે છે.", "જંગલ અનેક પક્ષીઓ, પ્રાણીઓ અને જીવજંતુઓનું ઘર છે.", "જૈવવિવિધતા વધે ત્યારે કુદરતી પરિસ્થિતિતંત્ર વધુ મજબૂત બને છે.", "પ્રકૃતિનું રક્ષણ કરવું એટલે આપણા ભવિષ્યનું રક્ષણ કરવું."],
-        "hi": ["जंगल धरती के प्राकृतिक संतुलन को बनाए रखने में बड़ी भूमिका निभाते हैं।", "पेड़ कार्बन डाइऑक्साइड लेते हैं और ऑक्सीजन छोड़ते हैं।", "जंगल अनगिनत पक्षियों, जानवरों और कीटों का घर हैं।", "जैव विविधता से प्राकृतिक पारिस्थितिकी तंत्र मजबूत बनता है।", "प्रकृति की रक्षा करना हमारे भविष्य की रक्षा करना है।"],
-        "title_gu": "જંગલ વિશેની 5 રસપ્રદ વાતો 🌳",
-        "title_hi": "जंगल के बारे में 5 रोचक बातें 🌳",
-        "tags": ["nature", "wildlife", "forest", "facts", "shorts"]
-    },
-    {
-        "query": "ocean underwater sea turtle fish",
-        "gu": ["સમુદ્ર પૃથ્વીની સપાટીનો મોટો ભાગ આવરી લે છે.", "સમુદ્રનું પાણી હવામાન અને તાપમાનને અસર કરે છે.", "પ્રવાળ ખડકો અનેક દરિયાઈ જીવોને આશ્રય આપે છે.", "દરિયાઈ કાચબાઓ લાંબી મુસાફરી માટે જાણીતા છે.", "પ્લાસ્ટિકનો કચરો સમુદ્રમાં ન ફેંકવો એ દરેકની જવાબદારી છે."],
-        "hi": ["समुद्र पृथ्वी की सतह के बहुत बड़े हिस्से में फैला है।", "समुद्र का पानी मौसम और तापमान को प्रभावित करता है।", "प्रवाल भित्तियाँ कई समुद्री जीवों को आश्रय देती हैं।", "समुद्री कछुए लंबी यात्राओं के लिए जाने जाते हैं।", "समुद्र में प्लास्टिक न फेंकना हम सबकी जिम्मेदारी है।"],
-        "title_gu": "સમુદ્રની અદ્ભુત દુનિયા 🌊",
-        "title_hi": "समुद्र की अद्भुत दुनिया 🌊",
-        "tags": ["ocean", "sea", "animals", "facts", "shorts"]
-    },
-    {
-        "query": "cute wild animals baby animals",
-        "gu": ["પ્રાણીઓની દુનિયામાં દરેક જાતિની પોતાની ખાસિયત હોય છે.", "હાથીઓ મજબૂત સામાજિક સંબંધો માટે જાણીતા છે.", "ઘણા પક્ષીઓ અવાજ અને હાવભાવથી એકબીજા સાથે સંવાદ કરે છે.", "મધમાખીઓ પરાગણ દ્વારા છોડના જીવનચક્રમાં મદદ કરે છે.", "વન્યજીવોને તેમના કુદરતી નિવાસસ્થાનમાં સુરક્ષિત રાખવા જોઈએ."],
-        "hi": ["जानवरों की दुनिया में हर प्रजाति की अपनी खास विशेषता होती है।", "हाथी अपने मजबूत सामाजिक संबंधों के लिए जाने जाते हैं।", "कई पक्षी आवाज़ और संकेतों से एक-दूसरे से संवाद करते हैं।", "मधुमक्खियाँ परागण के जरिए पौधों की मदद करती हैं।", "वन्यजीवों को उनके प्राकृतिक आवास में सुरक्षित रखना चाहिए।"],
-        "title_gu": "પ્રાણીઓ વિશે 5 મજાની વાતો 🐘",
-        "title_hi": "जानवरों के बारे में 5 मजेदार बातें 🐘",
-        "tags": ["animals", "wildlife", "animalfacts", "shorts"]
-    },
-    {
-        "query": "beautiful sunrise mountains nature timelapse",
-        "gu": ["સૂર્યોદય સમયે આકાશના રંગોમાં સુંદર ફેરફાર જોવા મળે છે.", "વાતાવરણમાં પ્રકાશના વિખેરાવને કારણે આ રંગો દેખાય છે.", "પર્વતો સ્થાનિક હવામાન અને પાણીના પ્રવાહને અસર કરે છે.", "ઘણા નદીઓના સ્ત્રોત પર્વતીય વિસ્તારોમાં હોય છે.", "કુદરતી સ્થળોની મુલાકાત લો, પરંતુ કચરો ત્યાં ન છોડો."],
-        "hi": ["सूर्योदय के समय आसमान के रंगों में सुंदर बदलाव दिखाई देता है।", "वायुमंडल में प्रकाश के बिखरने से ये रंग बनते हैं।", "पहाड़ स्थानीय मौसम और पानी के बहाव को प्रभावित करते हैं।", "कई नदियों के स्रोत पहाड़ी क्षेत्रों में होते हैं।", "प्राकृतिक जगहों पर जाएँ, लेकिन वहाँ कचरा न छोड़ें।"],
-        "title_gu": "સૂર્યોદય અને પ્રકૃતિના અદ્ભુત રંગો 🌅",
-        "title_hi": "सूर्योदय और प्रकृति के खूबसूरत रंग 🌅",
-        "tags": ["sunrise", "nature", "mountains", "shorts"]
-    },
-    {
-        "query": "birds flying nature slow motion",
-        "gu": ["પક્ષીઓની ચાંચનો આકાર તેમના ખોરાક પ્રમાણે અલગ હોય છે.", "કેટલાક પક્ષીઓ હજારો કિલોમીટરનું સ્થળાંતર કરે છે.", "પક્ષીઓ બીજ ફેલાવવામાં અને જીવાતો નિયંત્રિત કરવામાં મદદ કરે છે.", "વૃક્ષો અને તળાવો પક્ષીઓ માટે મહત્વપૂર્ણ નિવાસસ્થાન છે.", "પક્ષીઓ માટે પાણી રાખવું નાની પણ ઉપયોગી મદદ બની શકે છે."],
-        "hi": ["पक्षियों की चोंच का आकार उनके भोजन के अनुसार अलग होता है।", "कुछ पक्षी हजारों किलोमीटर तक प्रवास करते हैं।", "पक्षी बीज फैलाने और कीटों को नियंत्रित करने में मदद करते हैं।", "पेड़ और तालाब पक्षियों के लिए महत्वपूर्ण आवास हैं।", "पक्षियों के लिए पानी रखना एक छोटी लेकिन उपयोगी मदद है।"],
-        "title_gu": "પક્ષીઓની દુનિયાની 5 વાતો 🐦",
-        "title_hi": "पक्षियों की दुनिया की 5 बातें 🐦",
-        "tags": ["birds", "nature", "birdfacts", "shorts"]
-    },
-]
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 # Rotating bank: each of the three daily funny slots gets a different story.
 FUNNY_STORIES = [
@@ -104,9 +61,106 @@ def require_secrets():
         "GOOGLE_CLIENT_ID": CLIENT_ID,
         "GOOGLE_CLIENT_SECRET": CLIENT_SECRET,
         "GOOGLE_REFRESH_TOKEN": REFRESH_TOKEN,
+        "GEMINI_API_KEY": GEMINI_API_KEY,
     }.items() if not value]
     if missing:
         raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
+
+
+def fetch_trending_nature_topic():
+    """Pick a current India trend and generate a new, source-aware Hindi script."""
+    trends_url = "https://trends.google.com/trending/rss?geo=IN"
+    headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (trend discovery)"}
+    response = requests.get(trends_url, headers=headers, timeout=30)
+    response.raise_for_status()
+    root = ET.fromstring(response.content)
+    ns = {"ht": "https://trends.google.com/trending/rss"}
+    trend_items = []
+    for item in root.findall("./channel/item"):
+        headline = (item.findtext("title") or "").strip()
+        if not headline:
+            continue
+        related_news = []
+        for news in item.findall("ht:news_item", ns)[:4]:
+            news_title = (news.findtext("ht:news_item_title", default="", namespaces=ns) or "").strip()
+            news_url = (news.findtext("ht:news_item_url", default="", namespaces=ns) or "").strip()
+            news_source = (news.findtext("ht:news_item_source", default="", namespaces=ns) or "").strip()
+            if news_title:
+                related_news.append({"title": news_title, "source": news_source, "url": news_url})
+        trend_items.append({"trend": headline, "news": related_news})
+
+    if not trend_items:
+        raise RuntimeError("Google Trends India RSS returned no current trends; refusing to use an old fixed topic.")
+
+    prompt = (
+        "You are the research editor for FunWild, an India-focused nature and wildlife YouTube Shorts channel. "
+        "Choose ONE item only from the supplied CURRENT Google Trends India list. It must directly concern "
+        "nature, wildlife, animals, biodiversity, forests, oceans, environment, climate, weather, or conservation. "
+        "Do not force unrelated celebrity, sport, politics, film, or general news into a nature story. "
+        "If no item is genuinely relevant, return relevant=false. Use related news headlines only as context; "
+        "do not invent facts, numbers, sightings, causes, or claims. If evidence is too thin, return relevant=false. "
+        "For a relevant item, create an original Hindi narration for a 20-35 second Short, with exactly 5 concise "
+        "spoken lines, a strong hook, accurate factual value, and a memorable closing. "
+        "Do not reuse a generic listicle template or write '5 facts' unless the trend genuinely calls for it. "
+        "Return ONLY JSON with schema: "
+        '{"relevant":true,"trend":"exact selected trend","title_hi":"short Hindi title",'
+        '"query":"3-6 specific English words for matching nature footage",'
+        '"hi":["line 1","line 2","line 3","line 4","line 5"],'
+        '"tags":["tag1","tag2","tag3"]}. '
+        'If none is suitable, return {"relevant":false,"reason":"..."}. '
+        "Current date: " + datetime.now(timezone.utc).strftime("%Y-%m-%d") + ". "
+        "Google Trends India candidates: " + json.dumps(trend_items, ensure_ascii=False)
+    )
+    api_url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
+    gemini_response = requests.post(
+        api_url,
+        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+        json={
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55},
+        },
+        timeout=90,
+    )
+    if not gemini_response.ok:
+        raise RuntimeError(
+            f"Gemini API request failed ({gemini_response.status_code}): "
+            f"{gemini_response.text[:1500]}"
+        )
+    payload = gemini_response.json()
+    try:
+        text_output = "".join(
+            part.get("text", "")
+            for part in payload["candidates"][0]["content"]["parts"]
+        ).strip()
+        topic = json.loads(text_output)
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"Gemini returned invalid or empty JSON: {exc}") from exc
+
+    if topic.get("relevant") is not True:
+        raise RuntimeError(
+            "No suitable current nature trend selected. "
+            + str(topic.get("reason", "No current nature-related topic is trending in India."))
+        )
+    required = ("trend", "title_hi", "query", "hi", "tags")
+    if any(not topic.get(key) for key in required):
+        raise RuntimeError("Gemini topic is missing required fields; refusing to create a generic Short.")
+    if not isinstance(topic["hi"], list) or len(topic["hi"]) != 5:
+        raise RuntimeError("Gemini must provide exactly five Hindi narration lines.")
+    topic["hi"] = [str(line).strip() for line in topic["hi"]]
+    topic["tags"] = [
+        str(tag).strip().lower().replace(" ", "")
+        for tag in topic["tags"] if str(tag).strip()
+    ][:10]
+    if not topic["tags"]:
+        topic["tags"] = ["nature", "wildlife", "environment"]
+    topic["news_sources"] = [
+        news for candidate in trend_items if candidate["trend"] == topic["trend"]
+        for news in candidate["news"]
+    ]
+    print("Selected live India nature trend: " + str(topic["trend"]))
+    print("Gemini generated a fresh Hindi script for this trend.")
+    return topic
+
 
 def make_voice(text: str, language: str, output_path: Path):
     # Natural neural male voices; gTTS does not provide reliable voice-gender control.
@@ -537,14 +591,20 @@ def main():
     youtube = youtube_client()
 
     if is_nature_slot:
-        topic = TOPICS[(now_utc.timetuple().tm_yday + now_utc.hour) % len(TOPICS)]
-        print("Creating the daily Hindi nature Short...")
+        topic = fetch_trending_nature_topic()
+        print("Creating a new Hindi Nature Short from a live India trend...")
         nature_video, sources = build_video(topic, "hi", day_key)
         nature_title = topic["title_hi"] + " | Nature Facts #Shorts"
         nature_description = (
             f"{nature_title}\n\n"
-            "प्रकृति और वन्यजीवों की दुनिया से जुड़ी रोचक जानकारी इस Short में देखें। "
-            "ऐसे ही मजेदार और जानकारीपूर्ण वीडियो के लिए FunWild चैनल को Subscribe करें।\n\n"
+            f"आज का ट्रेंड: {topic['trend']}\n\n"
+            "यह Short आज के ट्रेंड से जुड़ी प्रकृति और वन्यजीव जानकारी पर आधारित है।\n"
+            "ऐसे ही नए Nature Shorts के लिए FunWild को Subscribe करें।\n\n"
+            "Trend context and related news:\n" +
+            "\n".join(
+                f"- {item['title']} ({item['source']}) {item['url']}"
+                for item in topic.get("news_sources", [])
+            ) + "\n\n"
             "🎬 Footage credits (Wikimedia Commons):\n" +
             "\n".join(
                 f"- {item['title']} | {item['artist']} | {item['license']} | {item['page_url']}"
