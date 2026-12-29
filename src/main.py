@@ -172,21 +172,53 @@ def fetch_trending_nature_topic():
 
 
 def make_voice(text: str, language: str, output_path: Path):
-    # Natural neural male voices; gTTS does not provide reliable voice-gender control.
-    voices = {
-        "hi": "hi-IN-MadhurNeural",
-        "gu": "gu-IN-NiranjanNeural",
-    }
-    voice = voices.get(language)
-    if not voice:
-        raise RuntimeError(f"No configured neural voice for language: {language}")
-    async def synthesize():
-        communicate = edge_tts.Communicate(text, voice, rate="+3%", volume="+0%", pitch="+0Hz")
-        await communicate.save(str(output_path))
-    asyncio.run(synthesize())
-    if not output_path.exists() or output_path.stat().st_size < 1000:
-        raise RuntimeError("Neural voice generation returned an empty or invalid audio file.")
-    print(f"Generated male neural voice: {voice}")
+    """Generate narration with resilient Edge TTS retries and gTTS fallback."""
+    edge_voices = {
+        "hi": ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural"],
+        "gu": ["gu-IN-NiranjanNeural", "gu-IN-DhwaniNeural"],
+    }.get(language)
+    if not edge_voices:
+        raise RuntimeError(f"No configured voice for language: {language}")
+
+    # Edge TTS can close its websocket before returning audio. Retry with
+    # another supported voice, then fall back to gTTS so one outage won't
+    # abort the entire Nature Short.
+    for voice in edge_voices:
+        for attempt in range(1, 4):
+            try:
+                output_path.unlink(missing_ok=True)
+
+                async def synthesize():
+                    communicate = edge_tts.Communicate(
+                        text, voice, rate="+3%", volume="+0%", pitch="+0Hz"
+                    )
+                    await communicate.save(str(output_path))
+
+                asyncio.run(synthesize())
+                if output_path.exists() and output_path.stat().st_size >= 1000:
+                    print(f"Generated Edge neural voice: {voice}")
+                    return
+                raise RuntimeError("Edge TTS returned an empty or invalid audio file.")
+            except Exception as exc:
+                print(f"Edge TTS voice {voice}, attempt {attempt}/3 failed: {exc}")
+                output_path.unlink(missing_ok=True)
+                if attempt < 3:
+                    time.sleep(attempt * 3)
+
+    try:
+        from gtts import gTTS
+        output_path.unlink(missing_ok=True)
+        gTTS(text=text, lang=language, slow=False).save(str(output_path))
+        if output_path.exists() and output_path.stat().st_size >= 1000:
+            print("Generated fallback narration with gTTS.")
+            return
+        raise RuntimeError("gTTS returned an empty or invalid audio file.")
+    except Exception as exc:
+        output_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"All narration providers failed for language {language}; "
+            f"Edge TTS voices={edge_voices}; gTTS error={exc}"
+        ) from exc
 
 
 def run(cmd):
