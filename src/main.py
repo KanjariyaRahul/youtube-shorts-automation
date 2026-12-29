@@ -237,10 +237,28 @@ def run(cmd):
         raise RuntimeError(f"Command failed with exit code {result.returncode}")
 
 def get_commons_video(query: str, dest_dir: Path, count: int = 4):
-    """Find and download several distinct openly licensed Commons video clips."""
-    # Search only for this topic. Broad fallback searches were mixing unrelated
-    # animals and landscapes into the same Short.
-    search_terms = list(dict.fromkeys([query, query + " video"]))
+    """Find and download relevant openly licensed nature video clips from Commons."""
+    # Topic-specific searches come first. If Commons has no matching video for
+    # a narrow topic, broaden to nature-only searches rather than failing or
+    # silently switching to still images.
+    search_terms = list(dict.fromkeys([
+        query,
+        query + " video",
+        "wildlife video",
+        "nature video",
+        "forest video",
+        "animal video",
+        "bird video",
+        "ocean video",
+        "waterfall video",
+    ]))
+    nature_words = {
+        "nature", "wildlife", "forest", "animal", "animals", "bird", "birds",
+        "ocean", "sea", "river", "waterfall", "mountain", "tree", "trees",
+        "plant", "plants", "flower", "flowers", "jungle", "lake", "reef",
+        "insect", "insects", "elephant", "tiger", "lion", "deer", "whale",
+        "dolphin", "penguin", "eagle", "butterfly", "snake", "bear",
+    }
     headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (video sourcing)"}
     candidates, seen_titles = [], set()
     for term in search_terms:
@@ -266,8 +284,15 @@ def get_commons_video(query: str, dest_dir: Path, count: int = 4):
                 meta = info.get("extmetadata", {})
                 def plain(key):
                     return re.sub(r"<[^>]+>", "", str(meta.get(key, {}).get("value", ""))).strip()
+                title_words = {w.lower() for w in re.findall(r"[a-z]{3,}", title)}
+                relevance = len(
+                    {w.lower() for w in re.findall(r"[a-z]{3,}", query)} & title_words
+                )
+                nature_match = bool(title_words & nature_words)
+                if relevance == 0 and not nature_match:
+                    continue
                 candidates.append({
-                    "url": url, "title": title,
+                    "url": url, "title": title, "relevance": relevance,
                     "artist": plain("Artist") or plain("Credit") or "Unknown",
                     "license": plain("LicenseShortName") or "See source page",
                     "page_url": "https://commons.wikimedia.org/wiki/" + quote(title.replace(" ", "_")),
@@ -275,19 +300,12 @@ def get_commons_video(query: str, dest_dir: Path, count: int = 4):
         except (requests.RequestException, ValueError) as exc:
             print(f"Commons search failed for '{term}': {exc}")
     if not candidates:
-        raise RuntimeError("Wikimedia Commons returned no video files for the search terms.")
-
-    query_words = {w.lower() for w in re.findall(r"[a-z]{3,}", query)}
-    for item in candidates:
-        title_words = {w.lower() for w in re.findall(r"[a-z]{3,}", item["title"])}
-        item["relevance"] = len(query_words & title_words)
-    candidates = [item for item in candidates if item["relevance"] > 0]
-    candidates.sort(key=lambda item: item["relevance"], reverse=True)
-    if not candidates:
         raise RuntimeError(
-            f"No relevant Commons videos matched topic '{query}'. "
-            "Refusing to fill the Short with unrelated footage."
+            "Wikimedia Commons returned no relevant nature video files after "
+            "topic-specific and broad nature searches. No still-image slideshow was used."
         )
+
+    candidates.sort(key=lambda item: item["relevance"], reverse=True)
     dest_dir.mkdir(parents=True, exist_ok=True)
     downloaded, errors = [], []
     for item in candidates:
@@ -308,13 +326,15 @@ def get_commons_video(query: str, dest_dir: Path, count: int = 4):
                 raise RuntimeError("Downloaded file is empty")
             item["local_path"] = dest
             downloaded.append(item)
-            print("Downloaded Commons footage: " + item["page_url"])
         except (requests.RequestException, OSError, RuntimeError) as exc:
             errors.append(f"{item['title']}: {exc}")
             dest.unlink(missing_ok=True)
     if not downloaded:
-        raise RuntimeError("Commons videos were found but none could be downloaded: " + " | ".join(errors[:4]))
-    print(f"Using {len(downloaded)} separate video clips for the Short.")
+        raise RuntimeError(
+            "Commons found nature videos but none could be downloaded. "
+            + "; ".join(errors[:5])
+        )
+    print(f"Downloaded {len(downloaded)} relevant nature video clip(s) from Wikimedia Commons.")
     return downloaded
 
 def create_srt(lines, duration, path):
