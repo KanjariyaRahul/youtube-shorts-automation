@@ -41,30 +41,59 @@ def require_secrets():
         raise RuntimeError("Missing GitHub Actions secrets: " + ", ".join(missing))
 
 
+def _nature_fallback_topic(reason: str):
+    """Safe evergreen nature topic used only when live research/AI is unavailable."""
+    print("WARNING: Using evergreen nature fallback. Reason: " + reason)
+    return {
+        "relevant": True,
+        "trend": "Evergreen nature and wildlife story (live trend unavailable)",
+        "title_hi": "जंगल की दुनिया में छिपे अद्भुत राज",
+        "query": "forest wildlife animals",
+        "hi": [
+            "जंगल सिर्फ पेड़ों का समूह नहीं, बल्कि एक पूरी जीवित दुनिया है।",
+            "यहाँ छोटे कीड़ों से लेकर बड़े जानवरों तक, हर जीव की अपनी भूमिका होती है।",
+            "पेड़ भोजन और आश्रय देते हैं, जबकि जीव जंगल के प्राकृतिक संतुलन को बनाए रखने में मदद करते हैं।",
+            "एक प्रजाति कम होने से कई दूसरी प्रजातियों पर भी असर पड़ सकता है।",
+            "इसलिए जंगलों और उनमें रहने वाले हर जीव की रक्षा करना बेहद ज़रूरी है।",
+        ],
+        "tags": ["nature", "wildlife", "forest", "animals", "environment"],
+        "news_sources": [],
+    }
+
+
 def fetch_trending_nature_topic():
-    """Pick a current India trend and generate a new, source-aware Hindi script."""
+    """Create a nature-only Hindi script; retry transient failures and never switch content category."""
+    trend_items = []
     trends_url = "https://trends.google.com/trending/rss?geo=IN"
     headers = {"User-Agent": "FunWildYouTubeAutomation/1.0 (trend discovery)"}
-    response = requests.get(trends_url, headers=headers, timeout=30)
-    response.raise_for_status()
-    root = ET.fromstring(response.content)
-    ns = {"ht": "https://trends.google.com/trending/rss"}
-    trend_items = []
-    for item in root.findall("./channel/item"):
-        headline = (item.findtext("title") or "").strip()
-        if not headline:
-            continue
-        related_news = []
-        for news in item.findall("ht:news_item", ns)[:4]:
-            news_title = (news.findtext("ht:news_item_title", default="", namespaces=ns) or "").strip()
-            news_url = (news.findtext("ht:news_item_url", default="", namespaces=ns) or "").strip()
-            news_source = (news.findtext("ht:news_item_source", default="", namespaces=ns) or "").strip()
-            if news_title:
-                related_news.append({"title": news_title, "source": news_source, "url": news_url})
-        trend_items.append({"trend": headline, "news": related_news})
+
+    # Google Trends can occasionally stall. Retry before using the evergreen fallback.
+    for attempt in range(1, 4):
+        try:
+            response = requests.get(trends_url, headers=headers, timeout=(15, 45))
+            response.raise_for_status()
+            root = ET.fromstring(response.content)
+            ns = {"ht": "https://trends.google.com/trending/rss"}
+            for item in root.findall("./channel/item"):
+                headline = (item.findtext("title") or "").strip()
+                if not headline:
+                    continue
+                related_news = []
+                for news in item.findall("ht:news_item", ns)[:4]:
+                    news_title = (news.findtext("ht:news_item_title", default="", namespaces=ns) or "").strip()
+                    news_url = (news.findtext("ht:news_item_url", default="", namespaces=ns) or "").strip()
+                    news_source = (news.findtext("ht:news_item_source", default="", namespaces=ns) or "").strip()
+                    if news_title:
+                        related_news.append({"title": news_title, "source": news_source, "url": news_url})
+                trend_items.append({"trend": headline, "news": related_news})
+            break
+        except (requests.RequestException, ET.ParseError) as exc:
+            print(f"Google Trends attempt {attempt}/3 failed: {exc}")
+            if attempt < 3:
+                time.sleep(attempt * 5)
 
     if not trend_items:
-        raise RuntimeError("Google Trends India RSS returned no current trends; refusing to use an old fixed topic.")
+        return _nature_fallback_topic("Google Trends RSS unavailable or empty after 3 attempts")
 
     prompt = (
         "You are the research editor for FunWild, an India-focused nature and wildlife YouTube Shorts channel. "
@@ -75,7 +104,6 @@ def fetch_trending_nature_topic():
         "do not invent facts, numbers, sightings, causes, or claims. If evidence is too thin, return relevant=false. "
         "For a relevant item, create an original Hindi narration for a 20-35 second Short, with exactly 5 concise "
         "spoken lines, a strong hook, accurate factual value, and a memorable closing. "
-        "Do not reuse a generic listicle template or write '5 facts' unless the trend genuinely calls for it. "
         "Return ONLY JSON with schema: "
         '{"relevant":true,"trend":"exact selected trend","title_hi":"short Hindi title",'
         '"query":"3-6 specific English words for matching nature footage",'
@@ -86,54 +114,61 @@ def fetch_trending_nature_topic():
         "Google Trends India candidates: " + json.dumps(trend_items, ensure_ascii=False)
     )
     api_url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
-    gemini_response = requests.post(
-        api_url,
-        headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
-        json={
-            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55},
-        },
-        timeout=90,
-    )
-    if not gemini_response.ok:
-        raise RuntimeError(
-            f"Gemini API request failed ({gemini_response.status_code}): "
-            f"{gemini_response.text[:1500]}"
-        )
-    payload = gemini_response.json()
-    try:
-        text_output = "".join(
-            part.get("text", "")
-            for part in payload["candidates"][0]["content"]["parts"]
-        ).strip()
-        topic = json.loads(text_output)
-    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"Gemini returned invalid or empty JSON: {exc}") from exc
+    last_error = "Gemini did not return a usable response"
 
-    if topic.get("relevant") is not True:
-        raise RuntimeError(
-            "No suitable current nature trend selected. "
-            + str(topic.get("reason", "No current nature-related topic is trending in India."))
-        )
-    required = ("trend", "title_hi", "query", "hi", "tags")
-    if any(not topic.get(key) for key in required):
-        raise RuntimeError("Gemini topic is missing required fields; refusing to create a generic Short.")
-    if not isinstance(topic["hi"], list) or len(topic["hi"]) != 5:
-        raise RuntimeError("Gemini must provide exactly five Hindi narration lines.")
-    topic["hi"] = [str(line).strip() for line in topic["hi"]]
-    topic["tags"] = [
-        str(tag).strip().lower().replace(" ", "")
-        for tag in topic["tags"] if str(tag).strip()
-    ][:10]
-    if not topic["tags"]:
-        topic["tags"] = ["nature", "wildlife", "environment"]
-    topic["news_sources"] = [
-        news for candidate in trend_items if candidate["trend"] == topic["trend"]
-        for news in candidate["news"]
-    ]
-    print("Selected live India nature trend: " + str(topic["trend"]))
-    print("Gemini generated a fresh Hindi script for this trend.")
-    return topic
+    # Gemini sometimes times out even when the workflow and OAuth are healthy.
+    for attempt in range(1, 4):
+        try:
+            gemini_response = requests.post(
+                api_url,
+                headers={"x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json"},
+                json={
+                    "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.55},
+                },
+                timeout=(20, 180),
+            )
+            gemini_response.raise_for_status()
+            payload = gemini_response.json()
+            text_output = "".join(
+                part.get("text", "")
+                for part in payload["candidates"][0]["content"]["parts"]
+            ).strip()
+            topic = json.loads(text_output)
+
+            if topic.get("relevant") is not True:
+                return _nature_fallback_topic(
+                    str(topic.get("reason", "No suitable nature trend in today's India trends"))
+                )
+            required = ("trend", "title_hi", "query", "hi", "tags")
+            if any(not topic.get(key) for key in required):
+                raise ValueError("Gemini topic is missing required fields")
+            if not isinstance(topic["hi"], list) or len(topic["hi"]) != 5:
+                raise ValueError("Gemini must provide exactly five Hindi narration lines")
+            topic["hi"] = [str(line).strip() for line in topic["hi"]]
+            topic["tags"] = [
+                str(tag).strip().lower().replace(" ", "")
+                for tag in topic["tags"] if str(tag).strip()
+            ][:10]
+            if not topic["tags"]:
+                topic["tags"] = ["nature", "wildlife", "environment"]
+            topic["news_sources"] = [
+                news for candidate in trend_items if candidate["trend"] == topic["trend"]
+                for news in candidate["news"]
+            ]
+            print("Selected live India nature trend: " + str(topic["trend"]))
+            print("Gemini generated a fresh Hindi nature script.")
+            return topic
+        except (
+            requests.RequestException, ValueError, KeyError, IndexError, TypeError,
+            json.JSONDecodeError,
+        ) as exc:
+            last_error = str(exc)
+            print(f"Gemini attempt {attempt}/3 failed: {last_error}")
+            if attempt < 3:
+                time.sleep(attempt * 10)
+
+    return _nature_fallback_topic("Gemini unavailable after 3 attempts: " + last_error)
 
 
 def make_voice(text: str, language: str, output_path: Path):
